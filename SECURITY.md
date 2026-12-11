@@ -16,7 +16,7 @@ were written to look for. Passing every check does **not** make a program safe.
   isolated from anything that can move or hurt someone.
 
 The software is provided "AS IS", without warranty of any kind (see the
-Apache-2.0 [LICENSE](LICENSE), sections 7 and 8).
+Apache-2.0 [LICENSE](https://github.com/thehardikverma/plcwright/blob/main/LICENSE), sections 7 and 8).
 
 ## API key handling
 
@@ -40,8 +40,16 @@ PLCwright is bring-your-own-key. Its design goals for keys:
   attacks. POSTs must be `application/json`, so other websites cannot submit
   forms to it. A strict Content-Security-Policy is sent and the UI makes no
   third-party requests.
-- There is no authentication. Put a reverse proxy with authentication in
-  front of it if you need to share it.
+- A key set in the *server's* environment is only used for the provider's default
+  or operator-configured endpoint. If a browser asks for a different base URL
+  without supplying its own key, the request is refused, so a client cannot make
+  the server send its key to a host of its choosing.
+- There is no authentication, request-rate limit or restriction on the base URLs a
+  browser may ask the server to contact (known limitations, tracked in
+  [#4](https://github.com/thehardikverma/plcwright/issues/4) and
+  [#5](https://github.com/thehardikverma/plcwright/issues/5)). Put a reverse proxy
+  with authentication in front of it if you need to share it, and do not expose
+  it to untrusted networks.
 
 ## Supported versions
 

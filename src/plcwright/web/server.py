@@ -96,8 +96,21 @@ def provider_from_request(p: Any) -> ProviderConfig:
         raise ConfigError(f"unknown provider '{pid}'")
     info = PROVIDERS[pid]
     env = os.environ
-    key = (p.get("api_key") or "").strip() or key_from_env(info)  # a server-side env key is the fallback
-    base = (p.get("base_url") or "").strip() or (env.get(info.base_url_env, "") if info.base_url_env else "")
+    env_base = env.get(info.base_url_env, "") if info.base_url_env else ""
+    req_base = (p.get("base_url") or "").strip()
+    base = req_base or env_base
+    key = (p.get("api_key") or "").strip()
+    if not key:
+        # A server-side env key is only a fallback for the endpoints the operator configured. Never send it to a
+        # base URL the browser picked, or any client could point the server at its own host and read the key.
+        trusted = {u.rstrip("/") for u in (env_base, info.default_base_url, "") if u is not None}
+        if req_base.rstrip("/") in trusted:
+            key = key_from_env(info)
+        elif key_from_env(info):
+            raise ConfigError(
+                "refusing to send the server's API key to a custom base URL; paste your own key or "
+                "leave the base URL empty"
+            )
     model = (p.get("model") or "").strip() or (env.get(info.model_env, "") if info.model_env else "")
     temperature = _number(p, "temperature", float)
     return ProviderConfig(
@@ -135,9 +148,17 @@ def _scrub(text: str, secrets: list[str]) -> str:
     return redact(text)
 
 
+def _station(data: dict) -> str:
+    station = data.get("station") or "auto"
+    if not isinstance(station, str):
+        raise ValueError('"station" must be a station id or "auto"')
+    return station
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"{PROJECT_NAME}/{__version__}"
     allowed_hosts: set = set()
+    timeout = 60  # seconds a client may stall while sending a request (slow-loris guard)
 
     # -- quiet, key-free logging: method + path only ---------------------------
     def log_message(self, format: str, *args: Any) -> None:
@@ -212,8 +233,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(HTTPStatus.BAD_REQUEST, {"error": "task is too long (max 4000 characters)"})
                 cfg = provider_from_request(data.get("provider") or {})
                 backups = fallbacks_from_request(data)
-                repairs = max(0, min(3, int(data.get("repairs", 1))))
-                station = data.get("station") or "auto"
+                try:
+                    repairs = max(0, min(3, int(data.get("repairs", 1))))
+                except (TypeError, ValueError):
+                    raise ValueError('"repairs" must be a whole number from 0 to 3') from None
+                station = _station(data)
                 if path == "/api/run/stream":
                     return self._stream_run(task, cfg, backups, station, repairs, secrets)
                 r = run(task, cfg, station, max_repairs=repairs, fallbacks=backups)
@@ -222,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
                 code = str(data.get("code") or "")
                 if not code.strip():
                     return self._json(HTTPStatus.BAD_REQUEST, {"error": "no code to check"})
-                r = run(str(data.get("task") or ""), station=data.get("station") or "auto", code=code)
+                r = run(str(data.get("task") or ""), station=_station(data), code=code)
                 return self._json(HTTPStatus.OK, r.to_dict())
             if path == "/api/models":
                 cfg = provider_from_request(data.get("provider") or {})
@@ -234,6 +258,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/test":
                 cfg = provider_from_request(data.get("provider") or {})
                 return self._json(HTTPStatus.OK, json.loads(_scrub(json.dumps(test_connection(cfg)), secrets)))
+        except RecursionError:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": "program is nested too deeply to analyse"})
         except (LLMError, ValueError) as e:
             return self._json(
                 HTTPStatus.BAD_REQUEST, {"error": _scrub(str(e), secrets), "kind": getattr(e, "kind", "")}

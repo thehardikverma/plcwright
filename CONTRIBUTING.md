@@ -7,7 +7,7 @@ translations.
 
 ## Ground rules
 
-- Be kind – see the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Be kind – see the [Code of Conduct](https://github.com/thehardikverma/plcwright/blob/main/CODE_OF_CONDUCT.md).
 - Never commit API keys, `.env` files or proprietary PLC code.
 - Safety-related changes (linter rules, simulator checks, prompts) need tests
   that show both an unsafe program being caught and a safe one passing.
@@ -42,7 +42,7 @@ plcwright serve &  python scripts/screenshots.py
 
 ## Project layout
 
-See [docs/architecture.md](docs/architecture.md). In short: `st/` (language),
+See the [architecture overview](https://thehardikverma.github.io/plcwright/architecture/). In short: `st/` (language),
 `compiler/` (matiec), `safety/` (linter), `sim/` + `stations/` (simulation),
 `llm/` (providers + prompts), `pipeline.py`, `cli.py`, `web/`.
 
@@ -69,4 +69,11 @@ class with `chat()` and `list_models()` (see `anthropic.py`). Add its prices to
 
 1. Update `version` in `pyproject.toml` and `src/plcwright/__init__.py`.
 2. Move the "Unreleased" notes in `CHANGELOG.md` under the new version.
-3. Tag `vX.Y.Z` and create a GitHub release.
+3. Tag `vX.Y.Z` and create a GitHub release; that publishes to PyPI (see the
+   [releasing guide](https://thehardikverma.github.io/plcwright/releasing/)).
+
+## Documentation
+
+The docs site (MkDocs Material) is built from `docs/` and deployed on every merge to `main`.
+Preview it with `pip install -e ".[docs]" && mkdocs serve`; CI runs `mkdocs build --strict`,
+so broken links fail the build. Larger plans live on the [roadmap](https://thehardikverma.github.io/plcwright/ROADMAP/).
