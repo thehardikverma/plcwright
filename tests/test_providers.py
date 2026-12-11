@@ -494,3 +494,19 @@ def test_redact_patterns():
     assert "gsk_" not in redact("failed with gsk_abcdefghijklmnopqrstuvwxyz", "")
     assert "AIza" not in redact("url AIzaSyA-abcdefghijklmnopqrstuvwxyz012345", "")
     assert redact("normal text without secrets", "") == "normal text without secrets"
+
+
+def test_request_too_large_429_is_not_retried_as_a_rate_limit():
+    from plcwright.llm.errors import BadRequestError
+    from plcwright.llm.http import classify_http_error
+
+    body = (
+        '{"error":{"message":"Request too large for model `qwen/qwen3.8-27b` on output tokens per minute '
+        '(OTPM): Limit 1000, Requested 1040.","type":"tokens","code":"rate_limit_exceeded"}}'
+    )
+    err = classify_http_error(429, body, {}, "Groq", "")
+    assert isinstance(err, BadRequestError) and not err.retryable
+    assert "Lower max tokens" in str(err)
+    assert isinstance(
+        classify_http_error(429, '{"error":{"message":"Rate limit reached"}}', {}, "Groq", ""), RateLimitError
+    )

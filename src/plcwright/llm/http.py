@@ -129,6 +129,12 @@ def classify_http_error(status: int, body: str, headers: Any, label: str, secret
         return BadRequestError(f"{prefix}endpoint not found (HTTP 404). Check the base URL. Details: {msg}", **kw)
     if status == 408:
         return TimeoutFailure(f"{prefix}the provider timed out (HTTP 408)", **kw)
+    if status == 429 and re.search(r"request too large", body, re.I):
+        return BadRequestError(
+            f"{prefix}the request is larger than this model's per-minute limit (HTTP 429), so retrying will not help. "
+            f"Lower max tokens, or pick another model. Details: {msg}",
+            **kw,
+        )
     if status == 429:
         wait = f" Try again in about {ra:.0f} s." if ra else ""
         return RateLimitError(f"{prefix}rate limit reached (HTTP 429).{wait} Details: {msg}", **kw)
