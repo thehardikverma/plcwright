@@ -1,0 +1,11 @@
+PLCwright
+Copyright 2026 PLCwright contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Optional third-party tool (not included in this repository or the Python package):
+- matiec (IEC 61131-3 compiler, https://github.com/beremiz/matiec) is licensed under
+  the GNU General Public License v3. PLCwright only runs it as a separate program
+  (`iec2c`) when you build or install it yourself. The Docker image built from the
+  Dockerfile in this repository contains a matiec binary; its source is available
+  at the URL above.

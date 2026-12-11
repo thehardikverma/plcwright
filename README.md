@@ -1,0 +1,205 @@
+<div align="center">
+
+# PLCwright
+
+**An open-source AI automation engineer.**
+Describe a machine in plain English – get IEC 61131-3 Structured Text that is
+compile-checked, safety-linted and tested against a simulated machine.
+
+[![CI](https://github.com/thehardikverma/plcwright/actions/workflows/ci.yml/badge.svg)](https://github.com/thehardikverma/plcwright/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-261230.svg)](https://github.com/astral-sh/ruff)
+[![Typed: mypy](https://img.shields.io/badge/typed-mypy-2a6db2.svg)](https://mypy-lang.org/)
+![Runtime deps: 0](https://img.shields.io/badge/runtime%20deps-0-success.svg)
+
+![PLCwright demo](docs/images/demo.gif)
+
+</div>
+
+> [!WARNING]
+> PLCwright writes **drafts**. A qualified automation engineer must review and test every program before it runs on
+> real equipment, and emergency stops must always be hardwired safety circuits. See [SECURITY.md](SECURITY.md).
+
+## Why
+
+Programming and commissioning machines is slow and needs scarce specialists. LLMs can write PLC code, but code you
+can't trust is worse than no code. PLCwright wraps the model in the checks an automation engineer would do:
+
+1. **Generate** Structured Text from your description – with *your* model: Google Gemini, Groq, any
+   OpenAI-compatible endpoint, or a local Ollama model. No key? Offline mode uses built-in, tested examples.
+2. **Compile** with [matiec](https://github.com/beremiz/matiec), the IEC 61131-3 compiler behind OpenPLC
+   (with a built-in parser fallback), and show errors on the right line.
+3. **Lint for safety**: 15 rules that combine static analysis with probes that actually run your program –
+   e-stop must drop every actuator in the same scan and must not auto-restart, nothing moves at power-up, STOP beats
+   START, no double coils, latches have resets, timers are used correctly, interlocks hold.
+4. **Simulate** the program in a scan-cycle interpreter against a machine model – conveyor, tank, traffic light or
+   star-delta starter – with scripted scenarios and pass/fail checks, a signal chart and an event timeline.
+5. **Repair**: problems from all three checks are fed back to the model automatically (configurable rounds).
+
+Everything runs locally, the runtime has **zero third-party dependencies**, and it's free.
+
+## Quickstart
+
+You need Python 3.10+ ([python.org](https://www.python.org/downloads/) – on Windows tick *"Add python.exe to PATH"*).
+
+```bash
+git clone https://github.com/thehardikverma/plcwright.git
+cd plcwright
+python -m venv .venv
+# Linux/macOS:            source .venv/bin/activate
+# Windows (PowerShell):   .venv\Scripts\Activate.ps1
+pip install -e .
+
+plcwright serve --open          # web UI on http://localhost:8765
+```
+
+Or from the command line:
+
+```bash
+plcwright run "Start the conveyor with START, stop on STOP or emergency stop. When the box sensor sees a box, stop for 2 seconds, then restart."
+plcwright check my_program.st --timeline
+plcwright examples                    # list built-in examples
+plcwright stations --io conveyor      # print a station's I/O contract
+plcwright doctor                      # show compiler + provider setup
+```
+
+Without a key this runs in **offline mode**: it picks the closest built-in example and verifies it, so you can see the
+whole pipeline immediately.
+
+### Use your own model (BYOK)
+
+In the web UI open **Model provider**, choose a provider and paste a key. Keys stay in the browser tab's memory and are
+never stored or logged by the server. For the CLI, set an environment variable:
+
+| Provider | Setup | Free option |
+| --- | --- | --- |
+| Google Gemini | `GEMINI_API_KEY=...` | yes – key from [Google AI Studio](https://aistudio.google.com/apikey) |
+| Groq | `GROQ_API_KEY=...` | yes – key from [console.groq.com](https://console.groq.com/keys) |
+| OpenAI-compatible | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | depends (LM Studio / llama.cpp are local) |
+| Ollama (local) | install [Ollama](https://ollama.com), `ollama pull qwen2.5-coder:7b` | yes – runs on your PC |
+
+```bash
+export GROQ_API_KEY=gsk_...                 # Windows PowerShell: $env:GROQ_API_KEY="gsk_..."
+plcwright run "fill the tank between the low and high switches, stop at high-high" --repairs 2
+plcwright run "traffic light with pedestrian button" --provider ollama --model qwen2.5-coder:7b
+```
+
+See [docs/llm-providers.md](docs/llm-providers.md) and [.env.example](.env.example).
+
+### Install matiec (recommended)
+
+Without matiec, PLCwright uses its own parser and type checker. matiec adds full IEC 61131-3 checking.
+
+- **Linux / macOS / WSL**: `bash scripts/build_matiec.sh` (needs `git build-essential autoconf automake libtool bison flex`).
+  It builds into `tools/matiec/`, which PLCwright finds automatically.
+- **Windows**: run the script inside [WSL](https://learn.microsoft.com/windows/wsl/install), use Docker (below), or point
+  `MATIEC_PATH` at an existing `iec2c.exe` build. Everything else works natively on Windows.
+
+### Docker
+
+```bash
+docker build -t plcwright .
+docker run --rm -p 127.0.0.1:8765:8765 plcwright                       # offline
+docker run --rm -p 127.0.0.1:8765:8765 -e GEMINI_API_KEY=... plcwright # with a server-side key
+```
+
+The image includes matiec. Open <http://localhost:8765>.
+
+## Screenshots
+
+| Result overview | Safety findings on an unsafe program |
+| --- | --- |
+| ![Result](docs/images/ui-result.png) | ![Unsafe](docs/images/ui-unsafe.png) |
+
+| Conveyor pause scenario | Tank level control |
+| --- | --- |
+| ![Simulation](docs/images/ui-simulation.png) | ![Tank](docs/images/ui-tank.png) |
+
+| Bring your own key | Pedestrian crossing |
+| --- | --- |
+| ![Provider settings](docs/images/ui-provider.png) | ![Traffic](docs/images/ui-traffic.png) |
+
+| Star-delta starter | |
+| --- | --- |
+| ![Star-delta](docs/images/ui-star-delta.png) | |
+
+
+## Simulated stations
+
+| Station | I/O (main) | Scenarios |
+| --- | --- | --- |
+| `conveyor` | START_PB, STOP_PB, E_STOP, RESET_PB, BOX_SENSOR, TALL_SENSOR → MOTOR, DIVERTER, lamps, BOX_COUNT | power-up, start/stop, e-stop + no auto-restart, stop dominance, box pause, flow, sorting, batch |
+| `tank` | LEVEL_LOW/HIGH/HH, LEVEL_PCT → PUMP, OUTLET_VALVE, ALARM | level control with hysteresis, failed high switch → high-high trip |
+| `traffic` | PED_BUTTON, FAULT → car and pedestrian lamps | idle, pedestrian request with all-red clearance, fault flashing yellow |
+| `star_delta` | START/STOP/E_STOP, OVERLOAD → MAIN_K, STAR_K, DELTA_K | star→delta changeover with dead-time, overload trip, interlock |
+
+Details: [docs/stations.md](docs/stations.md). Example programs live in
+[`src/plcwright/examples/`](src/plcwright/examples/).
+
+## Safety rules
+
+| | |
+| --- | --- |
+| SAF001 | emergency-stop input missing or unused |
+| SAF002 | an actuator can stay ON while E-STOP is active |
+| SAF003 | output written in several places (double coil) |
+| SAF004 / SAF005 | latch without reset / seal-in without stop |
+| SAF006 | timer never called, called conditionally, `IN := TRUE`, called twice, zero preset |
+| SAF007 | output ON at power-up |
+| SAF008 | START wins over STOP |
+| SAF009 | program writes a physical input |
+| SAF010 | interlocked outputs ON together |
+| SAF011 | WHILE/REPEAT in the scan |
+| SAF012 / SAF013 | unused input / I/O outside the station contract |
+| SAF014 | runtime error while probing |
+| SAF015 | machine restarts by itself after E-STOP release |
+
+Full descriptions: [docs/safety-rules.md](docs/safety-rules.md).
+
+## How it works
+
+```
+task ─► LLM (BYOK) or offline example ─► Structured Text
+         │                                   │
+         │      ┌───────────── matiec / built-in compile check
+         │      ├───────────── safety linter (static rules + dynamic probes)
+         │      └───────────── scan-cycle simulator + station plant + scenarios
+         │                                   │
+         └──── automatic repair loop ◄── problems ──► CLI / web UI / JSON
+```
+
+The simulator is a deterministic Python interpreter for an IEC 61131-3 ST subset (see
+[docs/st-support.md](docs/st-support.md)) running on simulated time, so a 2 s timer really takes 2 s of plant time
+and results are reproducible. Architecture: [docs/architecture.md](docs/architecture.md).
+
+## Roadmap
+
+- **Stage 1 – PLC copilot (this release):** task → ST → compile → safety lint → simulation, BYOK providers, web UI.
+- **Stage 2 – virtual factory cell:** a ROS 2 + Gazebo cell (conveyor, sensors, pick-and-place arm with MoveIt)
+  controlled by the PLC program through OpenPLC / Modbus, so the same program drives a 3D simulation.
+- **Stage 3 – self-commissioning loop:** the agent generates both PLC and robot code, runs the cell scenarios, reads
+  failures and fixes itself until all checks pass (the repair loop in this release is the seed).
+- **Stage 4 – real hardware:** ESP32-based I/O (Modbus TCP), OpenPLC runtime on a Raspberry Pi, low-cost arms such as
+  the SO-101, plus hardware-in-the-loop tests.
+
+Also planned: more stations, user-defined function blocks, PLCopen XML export, ladder view.
+Ideas and help are welcome – see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest --cov          # tests
+ruff check src tests scripts && ruff format --check src tests scripts
+mypy
+```
+
+## License and credits
+
+Apache License 2.0 – see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+PLCwright stands on the shoulders of [matiec](https://github.com/beremiz/matiec) (GPL-3.0, used as an external
+program, not bundled in the package), [OpenPLC](https://autonomylogic.com/) and [Beremiz](https://beremiz.org/).
+IEC 61131-3 is a standard of the International Electrotechnical Commission; this project is not affiliated with the
+IEC, OpenPLC or any PLC vendor.

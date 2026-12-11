@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a station, safety rule, provider or other improvement
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [New station / scenario, Safety rule, Structured Text support, LLM provider, Web UI, CLI, Docs, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: For safety rules, describe the unsafe pattern and a small ST example that should be flagged.

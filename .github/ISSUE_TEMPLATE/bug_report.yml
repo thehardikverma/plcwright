@@ -1,0 +1,34 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste API keys** into issues. Remove them from logs and screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: Task text and/or Structured Text program
+      description: The prompt you used and the generated program (if relevant).
+      render: iecst
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: "`plcwright doctor` output and any error message."
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "OS, Python version, PLCwright version, provider/model"
+    validations:
+      required: true

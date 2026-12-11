@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLCwright – AI automation engineer</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/static/favicon.svg" alt="" width="28" height="28">
+    <span class="brand-name" id="brand-name">PLCwright</span>
+    <span class="brand-tag">AI automation engineer</span>
+    <span class="version" id="version"></span>
+  </div>
+  <div class="topbar-right">
+    <span class="pill" id="matiec-pill" title="IEC 61131-3 compiler status">matiec …</span>
+    <button class="pill pill-btn" id="provider-pill" title="Model provider settings">offline</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar">
+    <section class="card">
+      <h2>1 · Describe the machine</h2>
+      <label class="label" for="task">What should the machine do?</label>
+      <textarea id="task" rows="6" placeholder="e.g. Start the conveyor when START is pressed, stop on STOP or emergency stop. When the box sensor sees a box, stop the conveyor for 2 seconds, then restart."></textarea>
+      <div class="row">
+        <div class="field">
+          <label class="label" for="station">Station</label>
+          <select id="station"><option value="auto">Auto-detect</option></select>
+        </div>
+        <div class="field small">
+          <label class="label" for="repairs">Auto-repair</label>
+          <select id="repairs"><option value="0">off</option><option value="1" selected>1 round</option><option value="2">2 rounds</option><option value="3">3 rounds</option></select>
+        </div>
+      </div>
+      <button class="btn primary wide" id="run-btn">Generate &amp; verify</button>
+      <div class="examples">
+        <div class="label">Try an example</div>
+        <div id="example-chips" class="chips"></div>
+      </div>
+    </section>
+
+    <section class="card" id="provider-card">
+      <h2>2 · Model provider <span class="muted">(bring your own key)</span></h2>
+      <label class="label" for="provider">Provider</label>
+      <select id="provider"></select>
+      <p class="help" id="provider-help"></p>
+      <div id="key-row">
+        <label class="label" for="api-key">API key</label>
+        <div class="key-input">
+          <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="paste your key">
+          <button class="btn ghost small" id="toggle-key" type="button">show</button>
+        </div>
+        <p class="help" id="key-note">Kept in this browser tab's memory only. Sent to your local server for each request, never stored or logged.</p>
+        <label class="check"><input type="checkbox" id="remember-key"> remember for this tab (sessionStorage)</label>
+      </div>
+      <div class="row">
+        <div class="field"><label class="label" for="model">Model</label><input id="model" spellcheck="false"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label class="label" for="base-url">Base URL</label><input id="base-url" spellcheck="false"></div>
+      </div>
+    </section>
+
+    <section class="card subtle">
+      <h2>Station I/O contract</h2>
+      <div id="io-table" class="io"></div>
+    </section>
+  </aside>
+
+  <section class="content">
+    <div id="empty" class="empty card">
+      <h1>From plain English to tested PLC code</h1>
+      <p>Describe a machine task. PLCwright writes IEC 61131-3 Structured Text, compiles it with
+        <b>matiec</b> (the OpenPLC compiler), runs a <b>safety lint</b>, and executes it against a
+        <b>simulated station</b> with scripted test scenarios.</p>
+      <ol class="steps-intro">
+        <li><b>Generate</b> – any LLM you bring (Gemini, Groq, OpenAI-compatible, Ollama) or offline examples</li>
+        <li><b>Compile</b> – real IEC 61131-3 compiler errors with line numbers</li>
+        <li><b>Safety</b> – e-stop, latches, timers, interlocks, power-up behaviour</li>
+        <li><b>Simulate</b> – conveyor, tank, traffic light and star-delta stations</li>
+      </ol>
+      <p class="warning-text">Generated code is a draft. Have a qualified engineer review it before it runs on real equipment.</p>
+    </div>
+
+    <div id="results" hidden>
+      <div id="verdict" class="verdict"></div>
+      <div class="pipeline" id="pipeline"></div>
+      <div id="notes"></div>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Structured Text</h2>
+          <div class="actions">
+            <span class="muted" id="code-source"></span>
+            <button class="btn ghost small" id="copy-btn">Copy</button>
+            <button class="btn ghost small" id="download-btn">Download .st</button>
+            <button class="btn small" id="recheck-btn">Re-verify edited code</button>
+          </div>
+        </div>
+        <div class="editor" id="editor">
+          <div class="gutter" id="gutter"></div>
+          <div class="code-area">
+            <pre class="highlight" aria-hidden="true"><code id="highlight"></code></pre>
+            <textarea id="code" spellcheck="false" wrap="off" aria-label="Structured Text program"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <div class="grid2">
+        <section class="card">
+          <div class="card-head"><h2>Compile check</h2><span id="compile-badge"></span></div>
+          <div id="compile"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Safety findings</h2><span id="safety-badge"></span></div>
+          <div id="findings"></div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head"><h2>Simulation</h2><span id="sim-badge"></span></div>
+        <div class="sim">
+          <nav id="scenario-list" class="scenario-list"></nav>
+          <div id="scenario-detail" class="scenario-detail"></div>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<div id="busy" class="busy" hidden><div class="spinner"></div><div id="busy-text">Working…</div></div>
+<footer class="footer">Apache-2.0 · Generated PLC code must be reviewed by a qualified engineer before use on real machines · Software checks never replace a hardwired safety circuit.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

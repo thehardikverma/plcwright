@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests scripts
+      - run: ruff format --check src tests scripts
+      - run: mypy
+
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - name: Tests (built-in checker, no matiec)
+        run: pytest --cov --cov-report=term
+
+  matiec:
+    name: test with matiec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache matiec build
+        uses: actions/cache@v4
+        with:
+          path: tools/matiec
+          key: matiec-${{ runner.os }}-v1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential autoconf automake libtool bison flex
+      - run: bash scripts/build_matiec.sh
+      - run: pip install -e ".[dev]"
+      - run: pytest -k "matiec or Matiec or examples"
+      - name: End-to-end offline run
+        run: plcwright run "start the conveyor, pause 2 seconds for each box" --timeline
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t plcwright:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name plc -p 8765:8765 plcwright:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8765/healthz && break; sleep 1; done
+          curl -fsS localhost:8765/api/meta | python -c "import json,sys; d=json.load(sys.stdin); assert d['matiec'], d"
+          docker rm -f plc
