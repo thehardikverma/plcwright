@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
   (`PLCWRIGHT_RATE_LIMIT`, default 60/min) with HTTP 429 + `Retry-After`. (#4)
 
 ### Added
+- Web UI **Prove** and **Chaos** tabs for `plcwright prove` and `plcwright chaos`, with `POST /api/prove` and
+  `POST /api/chaos` (same token, rate limit and concurrency cap, capped work per request). Prove lists every rule as
+  proved / bounded / violated and draws the counterexample input sequence (or a reachability witness) on a
+  timeline with a step table; Chaos shows the faults tried, findings with fix hints and the safety score. Two
+  bundled samples with a real flaw (`sorter_restart_bug`, `tank_no_hh`) can be analysed in one click.
+- Dark theme that follows `prefers-color-scheme`, with an Auto / Light / Dark toggle in the top bar that remembers
+  the choice; axe-core runs on every tab in both themes in CI. (#27)
+- The lab docs (`docs/lab/`, `docs/IDEAS.md`) are part of the docs site navigation; screenshots and the demo GIF
+  show the new tabs and the dark theme.
 - `plcwright install-matiec` builds matiec into the per-user data folder; matiec is now also found on `PATH`, in
   OpenPLC v3 / Beremiz / Docker locations and the data folder, and `plcwright doctor` explains how to install it. (#7)
 - Property-based tests (hypothesis) for the HTTP API and the verification pipeline, browser tests (Playwright) with

@@ -49,7 +49,7 @@ Changelog = "https://github.com/thehardikverma/plcwright/blob/main/CHANGELOG.md"
 where = ["src"]
 
 [tool.setuptools.package-data]
-plcwright = ["py.typed", "examples/*.st", "web/static/*", "llm/data/*.json"]
+plcwright = ["py.typed", "examples/*.st", "web/static/*", "web/samples/*.st", "llm/data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

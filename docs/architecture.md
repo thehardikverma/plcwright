@@ -46,7 +46,7 @@ Gazebo cell, a fully autonomous fix loop, real hardware) can reuse them.
 | `llm/pricing.py`, `llm/data/pricing.json` | Approximate cost estimates from one editable price table. |
 | `llm/prompts.py`, `llm/extract.py` | Prompts built from the station contract; pulls the PROGRAM out of a reply (fences, `<think>` blocks, truncation). |
 | `pipeline.py` | Orchestrates the stages and the optional repair loop; returns a serialisable `PipelineResult`. |
-| `cli.py`, `web/` | User interfaces. The web server is the standard library `http.server`; the UI is plain HTML/CSS/JS with no external requests. |
+| `cli.py`, `web/` | User interfaces. The web server is the standard library `http.server`; the UI is plain HTML/CSS/JS with no external requests (themes in CSS variables, Prove and Chaos tabs in `static/lab.js`). `web/lab.py` validates and caps the `/api/prove` and `/api/chaos` requests and calls `formal/` and `chaos/`; `web/netguard.py` is the outbound-request guard. |
 
 ## Why an interpreter instead of compiling matiec's C output?
 

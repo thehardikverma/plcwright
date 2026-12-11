@@ -60,6 +60,12 @@ Prefer a browser?
 plcwright serve --open      # http://localhost:8765
 ```
 
+The web UI has three tabs: **Generate & verify** (the pipeline above), **Prove** (check safety rules for *every*
+input sequence and see the counterexample on a timeline) and **Chaos** (inject stuck sensors, broken wires, bounce and
+power loss and read the findings and safety score); see [the lab features](lab/README.md#in-the-web-ui-the-prove-and-chaos-tabs).
+The theme follows your system's light or dark setting; the button in the top bar switches between *Auto*, *Light* and
+*Dark* and remembers the choice in this browser.
+
 ## 3. Use your own model
 
 PLCwright is bring-your-own-key. Set a key for any [supported provider](llm-providers.md):
@@ -105,6 +111,7 @@ PLCwright also looks on `PATH`, in `MATIEC_PATH` and in the folders OpenPLC v3, 
 | `plcwright run "<task>"` | Generate, compile, lint, simulate (and repair) |
 | `plcwright check file.st` | Verify existing code, no model involved |
 | `plcwright serve` | Web UI and JSON API on `127.0.0.1:8765` |
+| `plcwright prove` / `chaos` / `mcp` | [Lab features](lab/README.md): safety proofs, fault injection, MCP server |
 | `plcwright examples` | List the built-in example programs |
 | `plcwright stations [--io <id>]` | List stations / print an I/O contract |
 | `plcwright models` / `test` | List provider models / test a connection |

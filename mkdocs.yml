@@ -50,9 +50,11 @@ nav:
       - Simulated stations: stations.md
       - Safety rules: safety-rules.md
       - Structured Text support: st-support.md
+      - Prove, chaos and MCP (lab): lab/README.md
   - Project:
       - Architecture: architecture.md
       - Roadmap: ROADMAP.md
+      - Ideas lab (research and ranking): IDEAS.md
       - Contributing: contributing.md
       - Releasing: releasing.md
       - Security policy: security.md
