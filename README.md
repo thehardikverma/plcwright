@@ -26,8 +26,9 @@ compile-checked, safety-linted and tested against a simulated machine.
 Programming and commissioning machines is slow and needs scarce specialists. LLMs can write PLC code, but code you
 can't trust is worse than no code. PLCwright wraps the model in the checks an automation engineer would do:
 
-1. **Generate** Structured Text from your description – with *your* model: Google Gemini, Groq, any
-   OpenAI-compatible endpoint, or a local Ollama model. No key? Offline mode uses built-in, tested examples.
+1. **Generate** Structured Text from your description – with *your* model: OpenAI, Claude, Gemini, Groq, xAI,
+   Mistral, DeepSeek, OpenRouter, Together, Azure OpenAI, Ollama, LM Studio or any OpenAI-compatible server.
+   No key? Offline mode uses built-in, tested examples.
 2. **Compile** with [matiec](https://github.com/beremiz/matiec), the IEC 61131-3 compiler behind OpenPLC
    (with a built-in parser fallback), and show errors on the right line.
 3. **Lint for safety**: 15 rules that combine static analysis with probes that actually run your program –
@@ -69,23 +70,38 @@ whole pipeline immediately.
 
 ### Use your own model (BYOK)
 
-In the web UI open **Model provider**, choose a provider and paste a key. Keys stay in the browser tab's memory and are
-never stored or logged by the server. For the CLI, set an environment variable:
+PLCwright is bring-your-own-key: **13 providers**, no accounts with us, no proxy. In the web UI open
+**Model provider**, pick one, paste a key, press **Test connection** and **refresh** to list the models your key can
+use. The key stays in the page's memory unless you opt in to saving it, and the server never stores or logs it.
+For the CLI, set an environment variable:
 
-| Provider | Setup | Free option |
+| Provider | Key variable | Free option |
 | --- | --- | --- |
-| Google Gemini | `GEMINI_API_KEY=...` | yes – key from [Google AI Studio](https://aistudio.google.com/apikey) |
-| Groq | `GROQ_API_KEY=...` | yes – key from [console.groq.com](https://console.groq.com/keys) |
-| OpenAI-compatible | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | depends (LM Studio / llama.cpp are local) |
-| Ollama (local) | install [Ollama](https://ollama.com), `ollama pull qwen2.5-coder:7b` | yes – runs on your PC |
+| Google Gemini | `GEMINI_API_KEY` | yes – [Google AI Studio](https://aistudio.google.com/apikey) |
+| Groq | `GROQ_API_KEY` | yes – [console.groq.com](https://console.groq.com/keys) |
+| OpenAI (incl. o-series / GPT-5 reasoning models) | `OPENAI_API_KEY` | no |
+| Anthropic Claude | `ANTHROPIC_API_KEY` | no |
+| xAI (Grok) · Mistral · DeepSeek | `XAI_API_KEY` · `MISTRAL_API_KEY` · `DEEPSEEK_API_KEY` | Mistral: yes |
+| OpenRouter · Together AI | `OPENROUTER_API_KEY` · `TOGETHER_API_KEY` | `:free` models on OpenRouter |
+| Azure OpenAI | `AZURE_OPENAI_API_KEY` + `_ENDPOINT` + `_DEPLOYMENT` | trial credit |
+| Ollama · LM Studio (local) | none – `OLLAMA_HOST` / `LMSTUDIO_BASE_URL` | yes – runs on your PC |
+| Any OpenAI-compatible server | `OPENAI_COMPAT_BASE_URL` (+ key, model) | depends |
 
 ```bash
 export GROQ_API_KEY=gsk_...                 # Windows PowerShell: $env:GROQ_API_KEY="gsk_..."
-plcwright run "fill the tank between the low and high switches, stop at high-high" --repairs 2
+plcwright test --provider groq              # check key, endpoint and model
+plcwright models --provider groq            # list the models your key can use
+plcwright run "fill the tank between the low and high switches, stop at high-high" --provider groq
 plcwright run "traffic light with pedestrian button" --provider ollama --model qwen2.5-coder:7b
+plcwright run "star-delta starter" --provider openai --model gpt-5-mini --reasoning-effort low
+plcwright run "sort tall boxes" --provider groq --fallback gemini,ollama   # backup providers
 ```
 
-See [docs/llm-providers.md](docs/llm-providers.md) and [.env.example](.env.example).
+What you get on top of the plain API call: **live streaming** of the answer (CLI and web UI), **retries with
+backoff** that honour rate-limit hints, an automatic **fallback chain**, clear errors for bad keys, missing credit
+and unknown models, **token usage and an estimated cost** for every run (approximate list prices kept in one
+[data file](src/plcwright/llm/data/pricing.json)), and per-provider timeouts and advanced settings. Full details,
+sign-up links and free-tier notes: [docs/llm-providers.md](docs/llm-providers.md) and [.env.example](.env.example).
 
 ### Install matiec (recommended)
 

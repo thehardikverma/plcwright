@@ -46,6 +46,17 @@ See [docs/architecture.md](docs/architecture.md). In short: `st/` (language),
 `compiler/` (matiec), `safety/` (linter), `sim/` + `stations/` (simulation),
 `llm/` (providers + prompts), `pipeline.py`, `cli.py`, `web/`.
 
+## Adding a model provider
+
+A provider is a small file in `src/plcwright/llm/providers/`. For an
+OpenAI-compatible service, create a `ProviderInfo` (id, title, default model,
+base URL, key env var, sign-up URL, free-tier note) and call `register(info)` -
+`groq.py` is the template - then add the module name to the list in
+`providers/__init__.py`. A service with its own wire format adds an adapter
+class with `chat()` and `list_models()` (see `anthropic.py`). Add its prices to
+`llm/data/pricing.json` and a test with the fake network in
+`tests/test_providers.py`. Tests must never make real network calls.
+
 ## Pull requests
 
 1. Open an issue first for larger changes so we can agree on the approach.

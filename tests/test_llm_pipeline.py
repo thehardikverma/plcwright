@@ -3,120 +3,13 @@ import json
 import pytest
 
 from plcwright.examples import best_match, get_example
-from plcwright.llm import PROVIDERS, LLMError, ProviderConfig, config_from_env, extract_code, generate, redact
-from plcwright.llm import providers as P
-from plcwright.llm.prompts import SYSTEM_PROMPT, build_messages, repair_messages
+from plcwright.llm import Completion, InvalidResponseError, LLMError, ProviderConfig, Usage
+from plcwright.llm.prompts import build_messages, repair_messages
 from plcwright.pipeline import problems_for_repair, resolve_station, run
 from plcwright.stations import get_station
 
 GOOD = get_example("motor_start_stop").code
 BAD = GOOD.replace("AND NOT E_STOP", "")
-
-
-def test_extract_code_variants():
-    assert extract_code(f"Here:\n```iecst\n{GOOD}```\n- bullet").startswith("PROGRAM MotorStartStop")
-    assert extract_code(f"```\n{GOOD}\n```").startswith("PROGRAM")
-    assert extract_code("blah PROGRAM X\nEND_PROGRAM blah") == "PROGRAM X\nEND_PROGRAM\n"
-    with pytest.raises(LLMError):
-        extract_code("no code here")
-
-
-def test_redact():
-    assert "sk-secret123" not in redact("bad key sk-secret123 used", "sk-secret123")
-    assert redact("Authorization: Bearer abcdefghijkl", "") == "Authorization: Bearer ***"
-    assert redact("url?key=AIzaSyabcdefgh", "") == "url?key=***"
-
-
-def test_config_repr_hides_key():
-    cfg = ProviderConfig("groq", "gsk_supersecret")
-    assert "gsk_supersecret" not in repr(cfg)
-    assert cfg.public() == {
-        "provider": "groq",
-        "model": PROVIDERS["groq"].default_model,
-        "base_url": PROVIDERS["groq"].default_base_url,
-        "has_key": True,
-    }
-    with pytest.raises(LLMError):
-        ProviderConfig("nope")
-
-
-def test_config_from_env(monkeypatch):
-    for v in (
-        "PLCWRIGHT_PROVIDER",
-        "GEMINI_API_KEY",
-        "GROQ_API_KEY",
-        "OPENAI_API_KEY",
-        "OLLAMA_HOST",
-        "PLCWRIGHT_MODEL",
-        "OPENAI_BASE_URL",
-        "OPENAI_MODEL",
-        "OLLAMA_MODEL",
-    ):
-        monkeypatch.delenv(v, raising=False)
-    assert config_from_env().provider == "offline"
-    monkeypatch.setenv("GROQ_API_KEY", "k1")
-    assert config_from_env().provider == "groq" and config_from_env().api_key == "k1"
-    monkeypatch.setenv("OLLAMA_HOST", "myhost:11434")
-    assert config_from_env("ollama").base_url == "http://myhost:11434"
-    monkeypatch.setenv("PLCWRIGHT_PROVIDER", "openai")
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:1234/v1")
-    monkeypatch.setenv("OPENAI_MODEL", "local-model")
-    c = config_from_env()
-    assert (c.provider, c.base_url, c.model) == ("openai", "http://localhost:1234/v1", "local-model")
-
-
-@pytest.fixture
-def fake_post(monkeypatch):
-    calls = []
-
-    def _post(url, payload, headers, timeout, secret):
-        calls.append({"url": url, "payload": payload, "headers": headers})
-        if "generateContent" in url:
-            return {"candidates": [{"content": {"parts": [{"text": f"```\n{GOOD}```"}]}}]}
-        if url.endswith("/api/chat"):
-            return {"message": {"content": GOOD}}
-        return {"choices": [{"message": {"content": GOOD}}]}
-
-    monkeypatch.setattr(P, "_post", _post)
-    return calls
-
-
-def test_providers_request_shapes(fake_post):
-    msgs = build_messages("run a motor", get_station("conveyor"))
-    assert "PROGRAM" in generate(ProviderConfig("gemini", "AIzaKEY"), msgs)
-    g = fake_post[-1]
-    assert "AIzaKEY" not in g["url"] and g["headers"]["x-goog-api-key"] == "AIzaKEY"
-    assert g["payload"]["systemInstruction"]["parts"][0]["text"].startswith(SYSTEM_PROMPT[:40])
-    generate(ProviderConfig("groq", "gsk"), msgs)
-    assert (
-        fake_post[-1]["url"].endswith("/chat/completions") and fake_post[-1]["headers"]["Authorization"] == "Bearer gsk"
-    )
-    generate(ProviderConfig("ollama"), msgs)
-    assert fake_post[-1]["url"] == "http://localhost:11434/api/chat" and fake_post[-1]["payload"]["stream"] is False
-    generate(ProviderConfig("openai", "", "local", "http://localhost:1234/v1"), msgs)
-    assert "Authorization" not in fake_post[-1]["headers"]
-
-
-def test_provider_errors():
-    with pytest.raises(LLMError, match="API key"):
-        generate(ProviderConfig("gemini"), [])
-    with pytest.raises(LLMError, match="model"):
-        generate(ProviderConfig("openai", "k"), [])
-    with pytest.raises(LLMError):
-        generate(ProviderConfig("offline"), [])
-
-
-def test_http_error_is_redacted(monkeypatch):
-    import io
-    import urllib.error
-
-    def boom(req, timeout):
-        raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b'{"error":"bad key gsk_LEAK"}'))
-
-    monkeypatch.setattr(P.urllib.request, "urlopen", boom)
-    with pytest.raises(LLMError) as ei:
-        generate(ProviderConfig("groq", "gsk_LEAK"), [{"role": "user", "content": "x"}])
-    assert "gsk_LEAK" not in str(ei.value) and "401" in str(ei.value) and "rejected" in str(ei.value)
 
 
 def test_prompts_include_contract():
@@ -157,7 +50,7 @@ def test_llm_pipeline_with_repair():
     replies = [f"```\n{BAD}```", f"```\n{GOOD}```"]
     seen = []
 
-    def chat(cfg, messages):
+    def chat(chain, messages, **kw):
         seen.append(messages)
         return replies[len(seen) - 1]
 
@@ -168,7 +61,7 @@ def test_llm_pipeline_with_repair():
 
 
 def test_llm_pipeline_error():
-    def chat(cfg, messages):
+    def chat(chain, messages, **kw):
         raise LLMError("HTTP 429 (rate limited)")
 
     r = run("motor", ProviderConfig("groq", "k"), chat=chat)
@@ -195,7 +88,9 @@ def test_task_keywords_match_whole_words():
 def test_llm_station_follows_generated_io():
     code = get_example("tank_level").code
     res = run(
-        "make it work", ProviderConfig("groq", api_key="k", model="m"), chat=lambda cfg, msgs: f"```\n{code}\n```"
+        "make it work",
+        ProviderConfig("groq", api_key="k", model="m"),
+        chat=lambda chain, msgs, **kw: f"```\n{code}\n```",
     )
     assert res.station.id == "tank"
     assert res.verdict == "pass"
@@ -207,3 +102,101 @@ def test_no_matching_scenarios_is_a_warning():
     assert not res.scenarios
     assert res.verdict != "pass"
     assert any("No simulation scenario" in n for n in res.notes)
+
+
+def _completion(text, provider="groq", model="m", inp=100, out=50, failed=None):
+    return Completion(text, Usage(inp, out), provider, model, latency_ms=5, failed=failed or [])
+
+
+def test_usage_and_cost_are_aggregated_over_all_calls():
+    replies = [
+        _completion(f"```\n{BAD}```", "openai", "gpt-5-mini", 1000, 500),
+        _completion(f"```\n{GOOD}```", "openai", "gpt-5-mini", 1500, 400),
+    ]
+    r = run("motor", ProviderConfig("openai", "k"), "conveyor", max_repairs=1, chat=lambda c, m, **kw: replies.pop(0))
+    u = r.to_dict()["usage"]
+    assert u["calls"] == 2 and u["input_tokens"] == 2500 and u["output_tokens"] == 900 and u["total_tokens"] == 3400
+    assert u["cost_usd"] == pytest.approx((2500 * 0.25 + 900 * 2.0) / 1e6)
+    assert u["cost_is_estimate"] and "approximate" in u["cost_note"]
+    json.dumps(r.to_dict())
+
+
+def test_unknown_model_cost_is_none_and_offline_has_no_usage():
+    r = run(
+        "m",
+        ProviderConfig("openai", "k", "mystery"),
+        "conveyor",
+        chat=lambda c, m, **kw: _completion(f"```\n{GOOD}```", "openai", "mystery"),
+    )
+    assert r.usage["cost_usd"] is None and r.usage["calls"] == 1
+    assert run("conveyor").usage["calls"] == 0
+
+
+def test_fallback_is_reported_and_used_provider_shown():
+    done = _completion(
+        f"```\n{GOOD}```",
+        "gemini",
+        "gemini-flash-latest",
+        failed=[{"provider": "groq", "model": "x", "kind": "rate_limit", "error": "429"}],
+    )
+    r = run(
+        "motor",
+        ProviderConfig("groq", "k"),
+        "conveyor",
+        fallbacks=[ProviderConfig("gemini", "k2")],
+        chat=lambda c, m, **kw: done,
+    )
+    assert r.provider["provider"] == "gemini" and any("groq failed (rate_limit); used gemini" in n for n in r.notes)
+    assert r.usage["fallbacks"][0]["provider"] == "groq"
+
+
+def test_chain_contains_main_provider_then_fallbacks():
+    seen = []
+    run(
+        "motor",
+        ProviderConfig("groq", "k"),
+        "conveyor",
+        fallbacks=[ProviderConfig("xai", "k")],
+        chat=lambda c, m, **kw: seen.append([x.provider for x in c]) or _completion(f"```\n{GOOD}```"),
+    )
+    assert seen == [["groq", "xai"]]
+
+
+def test_events_stream_tokens_and_stages():
+    events = []
+
+    def chat(chain, messages, on_token=None, on_event=None):
+        for piece in ("PRO", "GRAM"):
+            on_token(piece)
+        return _completion(f"```\n{GOOD}```")
+
+    r = run("motor", ProviderConfig("groq", "k"), "conveyor", chat=chat, on_event=events.append)
+    types = [e["type"] for e in events]
+    assert types.count("token") == 2 and "".join(e["text"] for e in events if e["type"] == "token") == "PROGRAM"
+    assert [e["stage"] for e in events if e["type"] == "stage"] == [
+        "generate",
+        "verify",
+        "done",
+    ] and r.verdict == "pass"
+
+
+def test_reply_without_program_gets_one_follow_up():
+    replies = ["Sorry, here is some prose only.", f"```iecst\n{GOOD}```"]
+    seen = []
+
+    def chat(chain, messages, **kw):
+        seen.append(messages)
+        return replies[len(seen) - 1]
+
+    r = run("motor", ProviderConfig("groq", "k"), "conveyor", max_repairs=1, chat=chat)
+    assert r.verdict == "pass" and len(seen) == 2 and "unusable" in seen[1][-1]["content"]
+    assert any("no complete program" in n for n in r.notes)
+    # without repair budget the extraction error is reported instead
+    r = run("motor", ProviderConfig("groq", "k"), "conveyor", max_repairs=0, chat=lambda c, m, **kw: "prose")
+    assert r.verdict == "fail" and "PROGRAM" in r.error
+
+
+def test_unusable_follow_up_reports_error():
+    r = run("motor", ProviderConfig("groq", "k"), "conveyor", max_repairs=1, chat=lambda c, m, **kw: "still prose")
+    assert r.verdict == "fail" and r.error and r.code == ""
+    _ = InvalidResponseError

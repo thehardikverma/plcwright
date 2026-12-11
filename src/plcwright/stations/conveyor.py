@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -152,7 +153,9 @@ class ConveyorStation(Station):
         out = standard_suite(self, binding, "MOTOR")
         if not has(binding, "MOTOR", "START_PB", "BOX_SENSOR"):
             return out
-        batch = uses_fb(program, "CTU") or has(binding, "BOX_COUNT") or has(binding, "BATCH_DONE")
+        counts = uses_fb(program, "CTU") or has(binding, "BOX_COUNT") or has(binding, "BATCH_DONE")
+        # A program that counts boxes without being asked is not tested against a batch limit it never promised.
+        batch = counts and (not task.strip() or bool(_BATCH_WORDS.search(task)))
         sorting = has(binding, "DIVERTER", "TALL_SENSOR")
         pause_ms = _pause_ms(program, task)
         if pause_ms and not sorting:
@@ -164,6 +167,11 @@ class ConveyorStation(Station):
         elif not sorting:
             out.append(_flow(pause_ms or 0))
         return out
+
+
+_BATCH_WORDS = re.compile(
+    r"batch|count|tally|\bafter\s+\d+|\b\d+\s+(?:boxes|parcels|cartons|packages)|every\s+\d+", re.I
+)
 
 
 def _pause_ms(program: A.Program, task: str) -> int:

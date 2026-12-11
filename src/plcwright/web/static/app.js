@@ -33,39 +33,142 @@ async function api(path, body) {
 }
 
 /* ------------------------------------------------------------ provider settings */
+const PREF_KEY = "plcwright.prefs";
+const KEYS_KEY = "plcwright.keys";
+const STORES = { session: () => sessionStorage, local: () => localStorage };
+state.profiles = {};   // provider id -> { api_key, model, base_url, api_version }
+state.storage = "memory";
+state.adv = { temperature: "0.2", max_tokens: "", effort: "", timeout: "" };
+state.fallback = { provider: "", api_key: "", model: "", base_url: "" };
+
 function providerInfo(id) { return state.meta.providers.find((p) => p.id === id); }
-
-function loadSession() {
-  try { return JSON.parse(sessionStorage.getItem(KEY_STORE) || "null"); } catch (e) { return null; }
-}
-
-function saveSession() {
-  if (!$("#remember-key").checked) { sessionStorage.removeItem(KEY_STORE); return; }
-  sessionStorage.setItem(KEY_STORE, JSON.stringify({ provider: $("#provider").value, api_key: state.apiKey, model: $("#model").value, base_url: $("#base-url").value }));
-}
-
+function currentId() { return $("#provider").value; }
 function maskKey(k) { return k ? (k.length > 8 ? k.slice(0, 3) + "…" + k.slice(-3) : "•••") : ""; }
+function jsonOr(s, fallback) { try { return JSON.parse(s) ?? fallback; } catch (e) { return fallback; } }
 
-function updateProviderUI(resetFields) {
-  const p = providerInfo($("#provider").value);
-  $("#provider-help").textContent = p.help;
-  const offline = p.id === "offline";
-  $("#key-row").hidden = !(p.needs_key || p.id === "openai");
-  $("#model").closest(".row").hidden = offline;
-  $("#base-url").closest(".row").hidden = offline || p.id === "groq" || p.id === "gemini";
-  if (resetFields) {
-    $("#model").value = p.default_model;
-    $("#base-url").value = p.default_base_url;
+function loadSaved() {
+  const prefs = jsonOr(localStorage.getItem(PREF_KEY), {});
+  state.storage = ["session", "local"].includes(prefs.storage) ? prefs.storage : "memory";
+  for (const [id, v] of Object.entries(prefs.profiles || {})) if (providerInfo(id)) state.profiles[id] = { api_key: "", ...v };
+  Object.assign(state.adv, prefs.adv || {});
+  Object.assign(state.fallback, prefs.fallback || {}, { api_key: "" });
+  if (STORES[state.storage]) {
+    const keys = jsonOr(STORES[state.storage]().getItem(KEYS_KEY), {});
+    for (const [id, k] of Object.entries(keys)) {
+      if (id === "__fallback") state.fallback.api_key = k;
+      else if (providerInfo(id)) (state.profiles[id] ||= {}).api_key = k;
+    }
   }
-  $("#model").placeholder = p.default_model || "model id from your provider";
-  const envKey = state.meta.env_keys[p.id];
-  $("#api-key").placeholder = envKey ? "using key from server environment" : "paste your key";
-  const label = offline ? "offline examples" : `${p.title}${state.apiKey ? " · key " + maskKey(state.apiKey) : envKey ? " · env key" : ""}`;
-  $("#provider-pill").textContent = label;
+  return prefs.provider;
+}
+
+function persist() {
+  readForm();
+  const profiles = {};
+  for (const [id, v] of Object.entries(state.profiles)) profiles[id] = { model: v.model || "", base_url: v.base_url || "", api_version: v.api_version || "" };
+  const fb = { provider: state.fallback.provider, model: state.fallback.model, base_url: state.fallback.base_url };
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify({ provider: currentId(), storage: state.storage, profiles, adv: state.adv, fallback: fb }));
+    for (const k of Object.keys(STORES)) STORES[k]().removeItem(KEYS_KEY);   // keys are only kept where the user opted in
+    if (STORES[state.storage]) {
+      const keys = {};
+      for (const [id, v] of Object.entries(state.profiles)) if (v.api_key) keys[id] = v.api_key;
+      if (state.fallback.api_key) keys.__fallback = state.fallback.api_key;
+      if (Object.keys(keys).length) STORES[state.storage]().setItem(KEYS_KEY, JSON.stringify(keys));
+    }
+  } catch (e) { /* storage blocked: stay in memory */ }
+}
+
+function forgetKeys() {
+  for (const k of Object.keys(STORES)) { try { STORES[k]().removeItem(KEYS_KEY); } catch (e) { /* ignore */ } }
+  for (const v of Object.values(state.profiles)) v.api_key = "";
+  state.fallback.api_key = "";
+  $("#api-key").value = ""; $("#fb-key").value = "";
+  updateProviderUI(); toast("Saved keys removed from this browser");
+}
+
+function readForm(id = currentId()) {
+  state.profiles[id] = { api_key: $("#api-key").value.trim(), model: $("#model").value.trim(), base_url: $("#base-url").value.trim(), api_version: $("#api-version").value.trim() };
+  state.adv = { temperature: $("#temperature").value, max_tokens: $("#max-tokens").value, effort: $("#effort").value, timeout: $("#timeout").value };
+  state.fallback = { provider: $("#fb-provider").value, api_key: $("#fb-key").value.trim(), model: $("#fb-model").value.trim(), base_url: $("#fb-url").value.trim() };
+}
+
+function fillForm() {
+  const p = state.profiles[currentId()] || {};
+  $("#api-key").value = p.api_key || ""; $("#model").value = p.model || ""; $("#base-url").value = p.base_url || ""; $("#api-version").value = p.api_version || "";
+}
+
+function helpHtml(p) {
+  const link = /^https:\/\//.test(p.signup_url || "") ? ` <a href="${esc(p.signup_url)}" target="_blank" rel="noopener noreferrer">Get a key →</a>` : "";
+  const free = p.free_tier ? `<br><b>Free tier:</b> ${esc(p.free_tier)}` : "";
+  return esc(p.help) + free + link;
+}
+
+function updateProviderUI() {
+  const p = providerInfo(currentId());
+  const offline = p.id === "offline";
+  $("#provider-help").innerHTML = helpHtml(p);
+  $("#key-row").hidden = offline || !p.key_env;
+  $("#model-row").hidden = offline;
+  $("#url-row").hidden = offline;
+  $("#version-row").hidden = !p.needs_api_version;
+  $("#test-btn").hidden = offline;
+  $("#model-label").textContent = p.labels.model || "Model";
+  $("#url-label").textContent = p.labels.base_url || (p.id === "azure" ? "Endpoint" : "Base URL");
+  $("#model").placeholder = p.default_model ? `default: ${p.default_model}` : "pick or type a model";
+  $("#base-url").placeholder = p.default_base_url || "https://…";
+  $("#key-storage").value = state.storage;
+  const envKey = p.env_key;
+  $("#api-key").placeholder = envKey ? "using the key from the server environment" : "paste your key";
+  const key = ($("#api-key").value || "").trim();
+  $("#provider-pill").textContent = offline ? "offline examples" : `${p.title}${key ? " · key " + maskKey(key) : envKey ? " · env key" : ""}`;
+  $("#key-note").textContent = state.storage === "memory"
+    ? "The key is sent to your local PLCwright server only for the request you make, then forgotten. It is never written to disk or logs."
+    : `The key is saved in this browser (${state.storage === "local" ? "localStorage" : "sessionStorage"}) in plain text. Only use this on a computer you trust.`;
+  $("#test-result").hidden = true;
 }
 
 function providerPayload() {
-  return { provider: $("#provider").value, api_key: state.apiKey, model: $("#model").value.trim(), base_url: $("#base-url").value.trim() };
+  readForm();
+  const id = currentId(), p = state.profiles[id] || {}, a = state.adv;
+  const out = { provider: id, api_key: p.api_key || "", model: p.model || "", base_url: p.base_url || "", api_version: p.api_version || "", reasoning_effort: a.effort || "" };
+  if (a.temperature !== "") out.temperature = Number(a.temperature);
+  if (a.max_tokens !== "") out.max_tokens = Number(a.max_tokens);
+  if (a.timeout !== "") out.timeout = Number(a.timeout);
+  return out;
+}
+
+function fallbackPayload() {
+  const f = state.fallback;
+  return f.provider ? [{ provider: f.provider, api_key: f.api_key, model: f.model, base_url: f.base_url }] : [];
+}
+
+function fillModels(models) {
+  $("#model-list").innerHTML = models.map((m) => `<option value="${esc(m.id || m)}">${esc(m.name && m.name !== m.id ? m.name : "")}</option>`).join("");
+}
+
+async function refreshModels(quiet = false) {
+  const p = providerInfo(currentId());
+  const btn = $("#refresh-models");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/models", { provider: providerPayload() });
+    fillModels(r.models);
+    if (!$("#model").value && r.suggested) $("#model").placeholder = `suggested: ${r.suggested}`;
+    if (!quiet) toast(`${r.models.length} models available from ${p.title}`);
+  } catch (e) { if (!quiet) toast(e.message, true); } finally { btn.disabled = false; }
+}
+
+async function testConnection() {
+  const out = $("#test-result");
+  out.hidden = false; out.className = "test-result"; out.textContent = "Testing…";
+  $("#test-btn").disabled = true;
+  try {
+    const r = await api("/api/test", { provider: providerPayload() });
+    out.className = "test-result " + (r.ok ? (r.model_found === false ? "warn" : "ok") : "err");
+    out.textContent = `${r.ok ? "✓" : "✕"} ${r.message} (${r.latency_ms} ms)`;
+    if (r.models && r.models.length) fillModels(r.models);
+  } catch (e) { out.className = "test-result err"; out.textContent = "✕ " + e.message; } finally { $("#test-btn").disabled = false; }
 }
 
 /* ------------------------------------------------------------ syntax highlight */
@@ -145,6 +248,7 @@ function renderResult(r) {
   ];
   $("#pipeline").innerHTML = steps.map(([t, d, c], i) => `<div class="step"><div class="dot ${c}">${c === "ok" ? "✓" : c === "skip" ? "–" : c === "warn" ? "!" : "✕"}</div><div><div class="t">${i + 1}. ${t}</div><div class="d">${esc(d)}</div></div></div>`).join("");
 
+  renderUsage(r);
   const notes = (r.notes || []).map((n) => `<div class="note">${esc(n)}</div>`);
   if (r.error) notes.unshift(`<div class="note error">${esc(r.error)}</div>`);
   $("#notes").innerHTML = notes.join("");
@@ -157,6 +261,21 @@ function renderResult(r) {
   renderScenarios(r);
   renderIO(r.station.id);
   if ($("#station").value === "auto") $("#station").dataset.detected = r.station.id;
+}
+
+function renderUsage(r) {
+  const u = r.usage || {};
+  const chips = [];
+  if (r.source === "llm" || (u.calls || 0) > 0) {
+    chips.push(`<span class="chip2"><b>${esc(r.provider.provider)}</b> · ${esc(r.provider.model || "")}</span>`);
+    chips.push(`<span class="chip2">tokens <b>${(u.input_tokens || 0).toLocaleString()}</b> in / <b>${(u.output_tokens || 0).toLocaleString()}</b> out · ${u.calls || 0} call${u.calls === 1 ? "" : "s"}</span>`);
+    if (u.cost_usd !== null && u.cost_usd !== undefined) chips.push(`<span class="chip2" title="${esc(u.cost_note || "")}">est. cost <b>~$${u.cost_usd < 0.01 ? u.cost_usd.toFixed(4) : u.cost_usd.toFixed(3)}</b> (approx.)</span>`);
+    else chips.push(`<span class="chip2" title="No price known for this model">cost unknown</span>`);
+    const retries = (u.per_call || []).reduce((a, c) => a + (c.retries || 0), 0);
+    if (retries) chips.push(`<span class="chip2">${retries} retr${retries === 1 ? "y" : "ies"} after rate limits</span>`);
+    if ((u.fallbacks || []).length) chips.push(`<span class="chip2">fell back from ${esc(u.fallbacks.map((f) => f.provider).join(", "))}</span>`);
+  }
+  $("#usage").innerHTML = chips.join("");
 }
 
 function renderCompile(r) {
@@ -249,16 +368,72 @@ function renderIO(stationId) {
 }
 
 /* ------------------------------------------------------------ actions */
+function liveNotice(text, cls = "") {
+  $("#live-notices").insertAdjacentHTML("beforeend", `<div class="note ${cls}">${esc(text)}</div>`);
+}
+
+async function streamRun(body, onEvent, signal) {
+  const res = await fetch("/api/run/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { msg = (await res.json()).error || msg; } catch (e) { /* keep status */ }
+    throw new Error(msg);
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const chunk = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const line = chunk.split("\n").find((l) => l.startsWith("data:"));
+      if (line) onEvent(JSON.parse(line.slice(5)));
+    }
+  }
+}
+
 async function runTask() {
   const task = $("#task").value.trim();
   if (!task) { toast("Describe the machine task first.", true); $("#task").focus(); return; }
   const p = providerPayload();
   const info = providerInfo(p.provider);
-  if (info.needs_key && !p.api_key && !state.meta.env_keys[p.provider]) { toast(`${info.title} needs an API key - paste one or choose Offline / Ollama.`, true); $("#api-key").focus(); return; }
-  busy(true, p.provider === "offline" ? "Verifying example…" : `Asking ${info.title}, then compiling, linting and simulating…`);
+  if (info.needs_key && !p.api_key && !info.env_key) { toast(`${info.title} needs an API key - paste one or choose Offline / Ollama.`, true); $("#api-key").focus(); return; }
+  persist();
+  const body = { task, station: $("#station").value, provider: p, fallbacks: fallbackPayload(), repairs: Number($("#repairs").value) };
+  if (p.provider === "offline") {
+    busy(true, "Verifying example…");
+    try { renderResult(await api("/api/run", body)); } catch (e) { toast(e.message, true); } finally { busy(false); }
+    return;
+  }
+  // Live mode: stream the model's answer while it is written.
+  const ctl = new AbortController();
+  state.abort = ctl;
+  $("#run-btn").disabled = true;
+  $("#empty").hidden = true; $("#results").hidden = true; $("#live").hidden = false;
+  $("#live-title").textContent = `Asking ${info.title}…`;
+  $("#live-notices").innerHTML = ""; $("#live-text").textContent = "";
+  $("#live-stop").hidden = false;
+  let finished = false;
   try {
-    renderResult(await api("/api/run", { task, station: $("#station").value, provider: p, repairs: Number($("#repairs").value) }));
-  } catch (e) { toast(e.message, true); } finally { busy(false); }
+    await streamRun(body, (ev) => {
+      if (ev.type === "token") { const t = $("#live-text"); t.textContent += ev.text; t.scrollTop = t.scrollHeight; }
+      else if (ev.type === "reset") $("#live-text").textContent = "";
+      else if (ev.type === "provider") $("#live-title").textContent = `Asking ${providerInfo(ev.provider).title}${ev.model ? " · " + ev.model : ""}…`;
+      else if (ev.type === "stage") $("#live-title").textContent = ev.stage === "verify" ? "Compiling, linting and simulating…" : ev.stage === "repair" ? `Fixing ${ev.problems} problem(s) (round ${ev.round})…` : $("#live-title").textContent;
+      else if (ev.type === "retry") liveNotice(`${ev.kind.replace("_", " ")} - retrying in ${ev.wait} s (attempt ${ev.attempt})`, "warn");
+      else if (ev.type === "fallback") liveNotice(`${ev.from} failed (${ev.kind}) - switching to ${ev.to}`, "warn");
+      else if (ev.type === "model") liveNotice(`Model '${ev.from}' is not available - using '${ev.to}'`, "warn");
+      else if (ev.type === "result") { finished = true; $("#live").hidden = true; renderResult(ev.result); }
+      else if (ev.type === "error") { finished = true; liveNotice(ev.error, "error"); $("#live-title").textContent = "Request failed"; toast(ev.error, true); }
+    }, ctl.signal);
+    if (!finished) { $("#live-title").textContent = "The connection ended early"; toast("The server closed the stream before finishing.", true); }
+  } catch (e) {
+    if (e.name === "AbortError") { $("#live-title").textContent = "Stopped"; }
+    else { liveNotice(e.message, "error"); $("#live-title").textContent = "Request failed"; toast(e.message, true); }
+  } finally { $("#run-btn").disabled = false; $("#live-stop").hidden = true; state.abort = null; }
 }
 
 async function recheck() {
@@ -303,29 +478,34 @@ async function init() {
   mp.className = "pill " + (state.meta.matiec ? "ok" : "off");
   mp.title = state.meta.matiec ? "Compile checks use matiec (IEC 61131-3)" : "matiec not found - using the built-in parser. See README to build matiec.";
   for (const s of state.meta.stations) $("#station").insertAdjacentHTML("beforeend", `<option value="${esc(s.id)}">${esc(s.title)}</option>`);
-  for (const p of state.meta.providers) $("#provider").insertAdjacentHTML("beforeend", `<option value="${esc(p.id)}">${esc(p.title)}</option>`);
+  for (const p of state.meta.providers) {
+    $("#provider").insertAdjacentHTML("beforeend", `<option value="${esc(p.id)}">${esc(p.title)}</option>`);
+    if (p.id !== "offline") $("#fb-provider").insertAdjacentHTML("beforeend", `<option value="${esc(p.id)}">${esc(p.title)}</option>`);
+  }
   $("#example-chips").innerHTML = state.meta.examples.map((e) => `<button class="chip ${e.unsafe ? "danger" : ""}" data-id="${esc(e.id)}" title="${esc(e.task)}">${esc(e.title)}</button>`).join("");
 
-  const saved = loadSession();
-  if (saved && providerInfo(saved.provider)) {
-    $("#provider").value = saved.provider;
-    updateProviderUI(true);
-    state.apiKey = saved.api_key || "";
-    $("#api-key").value = state.apiKey;
-    $("#model").value = saved.model || $("#model").value;
-    $("#base-url").value = saved.base_url || $("#base-url").value;
-    $("#remember-key").checked = true;
-  } else {
-    $("#provider").value = state.meta.env_provider || "offline";
-    updateProviderUI(true);
-  }
+  const savedProvider = loadSaved();
+  $("#provider").value = providerInfo(savedProvider || "") ? savedProvider : (state.meta.env_provider || "offline");
+  $("#temperature").value = state.adv.temperature; $("#max-tokens").value = state.adv.max_tokens; $("#effort").value = state.adv.effort; $("#timeout").value = state.adv.timeout;
+  $("#fb-provider").value = state.fallback.provider; $("#fb-key").value = state.fallback.api_key; $("#fb-model").value = state.fallback.model; $("#fb-url").value = state.fallback.base_url;
+  $("#fb-fields").hidden = !state.fallback.provider;
+  if (state.fallback.provider) $("#backup").open = true;
+  fillForm();
+  updateProviderUI();
   renderIO("conveyor");
 
-  $("#provider").addEventListener("change", () => { state.apiKey = ""; $("#api-key").value = ""; updateProviderUI(true); saveSession(); });
-  $("#api-key").addEventListener("input", (e) => { state.apiKey = e.target.value.trim(); updateProviderUI(false); saveSession(); });
-  $("#model").addEventListener("change", saveSession);
-  $("#base-url").addEventListener("change", saveSession);
-  $("#remember-key").addEventListener("change", saveSession);
+  state.prev = currentId();
+  $("#provider").addEventListener("change", () => { readForm(state.prev); state.prev = currentId(); fillForm(); $("#model-list").innerHTML = ""; updateProviderUI(); persist(); });
+  for (const sel of ["#api-key", "#model", "#base-url", "#api-version", "#temperature", "#max-tokens", "#effort", "#timeout", "#fb-key", "#fb-model", "#fb-url"]) {
+    $(sel).addEventListener("input", () => { updateProviderUI(); });
+    $(sel).addEventListener("change", persist);
+  }
+  $("#fb-provider").addEventListener("change", () => { $("#fb-fields").hidden = !$("#fb-provider").value; persist(); });
+  $("#key-storage").addEventListener("change", (e) => { state.storage = e.target.value; persist(); updateProviderUI(); });
+  $("#forget-btn").addEventListener("click", forgetKeys);
+  $("#test-btn").addEventListener("click", testConnection);
+  $("#refresh-models").addEventListener("click", () => refreshModels(false));
+  $("#live-stop").addEventListener("click", () => state.abort && state.abort.abort());
   $("#toggle-key").addEventListener("click", () => { const k = $("#api-key"); k.type = k.type === "password" ? "text" : "password"; $("#toggle-key").textContent = k.type === "password" ? "show" : "hide"; });
   $("#provider-pill").addEventListener("click", () => { $("#provider-card").scrollIntoView({ behavior: "smooth" }); $("#provider").focus(); });
   $("#station").addEventListener("change", (e) => e.target.value !== "auto" && renderIO(e.target.value));

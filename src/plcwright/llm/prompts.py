@@ -23,7 +23,16 @@ LANGUAGE SUBSET (anything else is rejected)
 - Every statement ends with ';'. END_IF; END_CASE; END_FOR; also end with ';'.
 - Use only the I/O names from the station contract below (same spelling). Internal variables go in VAR.
 
-SAFETY RULES (the program is checked against these)
+SCOPE
+- Implement ONLY what the task asks for. The I/O contract lists everything the station offers: do NOT use
+  inputs/outputs or add features (counters, batch limits, diverters, alarms, extra lamps) the task does not mention.
+  Declare only the I/O you actually use. A simple task gets a simple program. For example, a task that does not
+  say "sort", "reject" or "tall" must not read a height sensor or drive a diverter, and a task that does not say
+  "count" or "batch" must not contain a counter.
+- If the task says an emergency stop needs a RESET, latch the fault and clear it only with RESET_PB; RESET never
+  starts the machine, START is still needed afterwards.
+
+SAFETY RULES (the program is checked against these; the station notes below override them where they differ)
 1. E_STOP TRUE means the emergency stop is active. Every actuator output must be FALSE in the SAME scan
    while it is active: include `AND NOT E_STOP` in each actuator assignment.
 2. E_STOP and STOP clear the run latch, so releasing E_STOP never restarts the machine - the operator must
@@ -72,7 +81,9 @@ def repair_messages(task: str, station: Station, code: str, problems: list[str])
             "role": "user",
             "content": "Your program has these problems (from the compiler, the safety checker and the simulator):\n"
             + "\n".join(f"- {p}" for p in problems[:20])
-            + "\n\nFix ALL of them and reply with the complete corrected PROGRAM in one code block.",
+            + "\n\nFix ALL of them and reply with the complete corrected PROGRAM in one code block. "
+            "If a problem is in a feature the task did not ask for, delete that feature (and its unused I/O) "
+            "instead of fixing it.",
         }
     )
     return msgs

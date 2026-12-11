@@ -25,7 +25,7 @@ PLCwright is bring-your-own-key. Its design goals for keys:
 | Where | What happens |
 | --- | --- |
 | CLI | Keys are read from environment variables when needed. Nothing is written to disk. |
-| Web UI (browser) | The pasted key lives in JavaScript memory for the tab. Ticking "remember for this tab" stores it in `sessionStorage`, which the browser clears when the tab closes. It is never put in `localStorage` or cookies. |
+| Web UI (browser) | The pasted key lives in JavaScript memory by default and is gone when the page reloads. Under "Remember the key" you can opt in to `sessionStorage` (cleared when the tab closes) or `localStorage` (stays on this device until you press "Forget saved keys"). Both are plain text, so only use them on a computer you trust. It is never put in cookies, and non-secret settings are stored separately from keys. |
 | Web server | The key arrives in the JSON body of a request to *your* server, is used for that request's upstream call and discarded. The request log contains only the method and path. Responses report only `has_key: true/false`. |
 | Upstream calls | Keys are sent in headers (`Authorization` / `x-goog-api-key`), never in URLs. Any error text from the provider is scrubbed of the key before it is shown. |
 | Repository | `.env` files are git-ignored; only `.env.example` (no values) is tracked. |

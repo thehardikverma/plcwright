@@ -6,6 +6,59 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+Bring-your-own-key, properly: 13 providers, streaming, retries, fallback and cost
+tracking. Tested live against Groq; every other provider is tested against a
+mocked HTTP layer.
+
+### Added
+- Provider registry where a provider is one small file. New providers: OpenAI
+  (with o-series / GPT-5 reasoning-model handling), Anthropic Claude (native
+  Messages API), xAI, Mistral, DeepSeek, OpenRouter, Together AI, Azure OpenAI
+  (endpoint + deployment + api-version), LM Studio and a generic
+  OpenAI-compatible provider, next to Gemini, Groq and Ollama.
+- Live model lists (`plcwright models`, a refresh button in the UI) and a
+  connection test (`plcwright test`, "Test connection" in the UI). If the default
+  model has been retired, a current one is picked automatically.
+- Streaming of the model's answer in the CLI and, via server-sent events
+  (`/api/run/stream`), in the web UI with a Stop button.
+- Token usage and an approximate cost estimate for every run, from one editable
+  price table (`llm/data/pricing.json`).
+- Retries with backoff that honour `Retry-After` and "try again in 6s" hints, an
+  automatic fallback chain to backup providers (`--fallback`, web UI "Backup
+  provider"), per-provider timeouts, and clear errors for a bad key, no credit,
+  unknown model and rate limits.
+- Settings: temperature, max tokens, reasoning effort, timeout, API version.
+- Key storage choice in the web UI: page memory only (default), `sessionStorage`
+  or `localStorage` (opt-in) plus "Forget saved keys". Keys are scrubbed from
+  logs, errors and streamed events.
+- `plcwright test`, `plcwright models`, `--provider`, `--model`, `--base-url`,
+  `--fallback`, `--stream/--no-stream` and the other CLI options for the above.
+- `docs/llm-providers.md` lists every provider with sign-up links, free tiers and
+  environment variables; a complete `.env.example`.
+
+### Fixed (found by running real Groq models)
+- Rate limits (HTTP 429) were not retried. A 429 that mentions billing is a rate
+  limit, not "no credit"; the wait is parsed from `Retry-After` and message text
+  (including `6.0975s` and `5m42s` forms).
+- The prompt now keeps models from adding features the task did not ask for
+  (diverters, batch counters, alarms), tells them how a RESET latch works, and
+  the repair prompt says to delete unrequested features instead of patching them.
+- The emergency-stop scenario presses RESET when the program has a RESET input,
+  batch scenarios only run when the task asks for counting, and stations such as
+  the traffic light that are meant to resume by themselves no longer trigger
+  SAF015. The SAF015 hint explains clearing pending latches and timers.
+- Reply handling: code fences, `<think>` blocks and truncated replies.
+- The CLI exits with code 2 when no key is available or nothing could be generated.
+- A provider switch in the UI no longer overwrites the new provider's saved settings.
+
+### Changed
+- GitHub Actions use the Node 24 versions (`checkout@v7`, `setup-python@v7`,
+  `cache@v6`).
+- The test suite is hermetic: provider variables are cleared and the network is
+  blocked unless a test opts in with a fake network.
+
 ## [0.1.0] - 2026-12-11
 
 First public release – stage 1 of the roadmap ("PLC copilot").

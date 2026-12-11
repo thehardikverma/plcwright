@@ -90,6 +90,7 @@ class Station:
     run_outputs: tuple = ()  # outputs that START should turn on (stop-dominance probe)
     interlocks: tuple = ()  # pairs of outputs that must never be ON together
     prompt_notes: str = ""
+    auto_resume: bool = False  # True: normal operation resumes by itself when the fault clears (no START needed)
 
     # -- I/O ----------------------------------------------------------------
     def signal(self, name: str) -> Signal | None:

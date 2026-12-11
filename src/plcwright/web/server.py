@@ -26,7 +26,19 @@ from urllib.parse import parse_qs, urlparse
 from .. import PROJECT_NAME, __version__
 from ..compiler import find_iec2c
 from ..examples import EXAMPLES, get_example
-from ..llm import PROVIDERS, LLMError, ProviderConfig, config_from_env, redact
+from ..llm import (
+    PRICING_DISCLAIMER,
+    PROVIDERS,
+    ConfigError,
+    LLMError,
+    ProviderConfig,
+    config_from_env,
+    key_from_env,
+    list_models,
+    pick_model,
+    redact,
+    test_connection,
+)
 from ..pipeline import run
 from ..stations import STATIONS
 
@@ -52,34 +64,75 @@ def meta() -> dict:
         "stations": [s.to_dict() for s in STATIONS.values()],
         "examples": [e.to_dict() for e in EXAMPLES],
         "providers": [
-            {
-                "id": p.id,
-                "title": p.title,
-                "needs_key": p.needs_key,
-                "default_model": p.default_model,
-                "default_base_url": p.default_base_url,
-                "help": p.help,
-            }
-            for p in PROVIDERS.values()
+            {**p.to_dict(), "env_key": bool(key_from_env(p)) if p.needs_key else False} for p in PROVIDERS.values()
         ],
-        # Tell the UI which providers have a server-side key, never the key itself.
         "env_provider": env.provider if env.provider != "offline" else None,
-        "env_keys": {p.id: bool(config_from_env(p.id).api_key) for p in PROVIDERS.values() if p.needs_key},
+        "env_fallback": os.environ.get("PLCWRIGHT_FALLBACK", ""),
+        "pricing_note": PRICING_DISCLAIMER,
     }
 
 
-def provider_from_request(data: dict) -> ProviderConfig:
-    p = data.get("provider") or {}
+_STR_FIELDS = ("provider", "api_key", "model", "base_url", "reasoning_effort", "api_version")
+
+
+def _number(p: dict, key: str, kind: type) -> Any:
+    v = p.get(key)
+    if v in (None, ""):
+        return None
+    try:
+        return kind(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a number") from None
+
+
+def provider_from_request(p: Any) -> ProviderConfig:
+    """Build a config from the JSON the browser sends. Keys live only for this request."""
     if not isinstance(p, dict):
         raise ValueError('"provider" must be an object like {"provider": "groq", "api_key": "...", "model": "..."}')
-    if any(not isinstance(p.get(k) or "", str) for k in ("provider", "api_key", "model", "base_url")):
+    if any(not isinstance(p.get(k) or "", str) for k in _STR_FIELDS):
         raise ValueError("provider fields must be strings")
     pid = (p.get("provider") or "offline").strip()
-    key = (p.get("api_key") or "").strip()
-    if pid in PROVIDERS and PROVIDERS[pid].needs_key and not key:
-        env = config_from_env(pid)  # fall back to a server-side env var key
-        key = env.api_key
-    return ProviderConfig(pid, key, (p.get("model") or "").strip(), (p.get("base_url") or "").strip())
+    if pid not in PROVIDERS:
+        raise ConfigError(f"unknown provider '{pid}'")
+    info = PROVIDERS[pid]
+    env = os.environ
+    key = (p.get("api_key") or "").strip() or key_from_env(info)  # a server-side env key is the fallback
+    base = (p.get("base_url") or "").strip() or (env.get(info.base_url_env, "") if info.base_url_env else "")
+    model = (p.get("model") or "").strip() or (env.get(info.model_env, "") if info.model_env else "")
+    temperature = _number(p, "temperature", float)
+    return ProviderConfig(
+        pid,
+        key,
+        model,
+        base,
+        temperature=0.2 if "temperature" not in p else temperature,
+        max_tokens=_number(p, "max_tokens", int),
+        timeout=_number(p, "timeout", float),
+        reasoning_effort=(p.get("reasoning_effort") or "").strip(),
+        api_version=(p.get("api_version") or "").strip()
+        or (env.get("AZURE_OPENAI_API_VERSION", "") if pid == "azure" else ""),
+    )
+
+
+def fallbacks_from_request(data: dict) -> list[ProviderConfig]:
+    raw = data.get("fallbacks") or []
+    if not isinstance(raw, list) or len(raw) > 3:
+        raise ValueError('"fallbacks" must be a list of at most 3 provider objects')
+    return [c for c in (provider_from_request(x) for x in raw) if c.provider != "offline"]
+
+
+def _secrets(data: dict) -> list[str]:
+    out = []
+    for p in [data.get("provider"), *(data.get("fallbacks") or [])]:
+        if isinstance(p, dict) and isinstance(p.get("api_key"), str) and p["api_key"].strip():
+            out.append(p["api_key"].strip())
+    return out
+
+
+def _scrub(text: str, secrets: list[str]) -> str:
+    for sec in secrets:
+        text = redact(text, sec)
+    return redact(text)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -149,30 +202,80 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
         path = urlparse(self.path).path
-        secret = ((data.get("provider") or {}).get("api_key") or "") if isinstance(data.get("provider"), dict) else ""
+        secrets = _secrets(data)
         try:
-            if path == "/api/run":
+            if path in ("/api/run", "/api/run/stream"):
                 task = str(data.get("task") or "").strip()
                 if not task:
                     return self._json(HTTPStatus.BAD_REQUEST, {"error": "describe the machine task first"})
                 if len(task) > 4000:
                     return self._json(HTTPStatus.BAD_REQUEST, {"error": "task is too long (max 4000 characters)"})
-                cfg = provider_from_request(data)
+                cfg = provider_from_request(data.get("provider") or {})
+                backups = fallbacks_from_request(data)
                 repairs = max(0, min(3, int(data.get("repairs", 1))))
-                r = run(task, cfg, data.get("station") or "auto", max_repairs=repairs)
-                return self._json(HTTPStatus.OK, r.to_dict())
+                station = data.get("station") or "auto"
+                if path == "/api/run/stream":
+                    return self._stream_run(task, cfg, backups, station, repairs, secrets)
+                r = run(task, cfg, station, max_repairs=repairs, fallbacks=backups)
+                return self._json(HTTPStatus.OK, json.loads(_scrub(json.dumps(r.to_dict(), default=str), secrets)))
             if path == "/api/check":
                 code = str(data.get("code") or "")
                 if not code.strip():
                     return self._json(HTTPStatus.BAD_REQUEST, {"error": "no code to check"})
                 r = run(str(data.get("task") or ""), station=data.get("station") or "auto", code=code)
                 return self._json(HTTPStatus.OK, r.to_dict())
+            if path == "/api/models":
+                cfg = provider_from_request(data.get("provider") or {})
+                models = list_models(cfg)
+                return self._json(
+                    HTTPStatus.OK,
+                    {"models": [m.to_dict() for m in models], "suggested": pick_model(cfg.info, models)},
+                )
+            if path == "/api/test":
+                cfg = provider_from_request(data.get("provider") or {})
+                return self._json(HTTPStatus.OK, json.loads(_scrub(json.dumps(test_connection(cfg)), secrets)))
         except (LLMError, ValueError) as e:
-            return self._json(HTTPStatus.BAD_REQUEST, {"error": redact(str(e), secret)})
+            return self._json(
+                HTTPStatus.BAD_REQUEST, {"error": _scrub(str(e), secrets), "kind": getattr(e, "kind", "")}
+            )
         except Exception as e:  # pragma: no cover - last-resort guard
-            sys.stderr.write(redact(traceback.format_exc(), secret))
-            return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": redact(f"internal error: {e}", secret)})
+            sys.stderr.write(_scrub(traceback.format_exc(), secrets))
+            return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": _scrub(f"internal error: {e}", secrets)})
         self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+    def _stream_run(
+        self,
+        task: str,
+        cfg: ProviderConfig,
+        backups: list[ProviderConfig],
+        station: str,
+        repairs: int,
+        secrets: list[str],
+    ) -> None:
+        """Server-sent events: progress + live model tokens, then the final result."""
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        def send(event: dict) -> None:
+            line = _scrub(json.dumps(event, default=str), secrets)
+            self.wfile.write(f"data: {line}\n\n".encode())
+            self.wfile.flush()
+
+        try:
+            r = run(task, cfg, station, max_repairs=repairs, fallbacks=backups, on_event=send)
+            send({"type": "result", "result": r.to_dict()})
+        except (BrokenPipeError, ConnectionResetError):
+            return  # the browser went away
+        except (LLMError, ValueError) as e:
+            send({"type": "error", "error": str(e), "kind": getattr(e, "kind", "")})
+        except Exception as e:  # pragma: no cover - last-resort guard
+            sys.stderr.write(_scrub(traceback.format_exc(), secrets))
+            send({"type": "error", "error": f"internal error: {e}"})
 
 
 def make_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:

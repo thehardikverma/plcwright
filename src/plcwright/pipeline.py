@@ -6,20 +6,74 @@ self-fixing loop, real hardware) can reuse them independently."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from .compiler import CompileResult, compile_check
 from .examples import best_match
-from .llm import LLMError, ProviderConfig, extract_code, generate
+from .llm import (
+    PRICING_DISCLAIMER,
+    Completion,
+    LLMError,
+    ProviderConfig,
+    Usage,
+    estimate_cost,
+    extract_code,
+    generate,
+)
 from .llm.prompts import build_messages, repair_messages
 from .safety import Finding, lint
 from .sim import ScenarioResult, simulate
 from .st import STSyntaxError, parse
 from .stations import Station, get_station, station_for_program, station_for_task
 
-ChatFn = Callable[[ProviderConfig, list], str]
+# chat(chain, messages, on_token=..., on_event=...) -> Completion (or plain text, handy in tests)
+ChatFn = Callable[..., "Completion | str"]
+EventFn = Callable[[dict[str, Any]], None]
+
+
+class UsageLog:
+    """Collects token usage and estimated cost over every model call of one run."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.failed: list[dict[str, Any]] = []
+
+    def add(self, c: Completion) -> None:
+        cost = estimate_cost(c.provider, c.model, c.usage)
+        self.calls.append(
+            {
+                "provider": c.provider,
+                "model": c.model,
+                "input_tokens": c.usage.input_tokens,
+                "output_tokens": c.usage.output_tokens,
+                "reasoning_tokens": c.usage.reasoning_tokens,
+                "cost_usd": cost,
+                "latency_ms": c.latency_ms,
+                "retries": c.retries,
+            }
+        )
+        self.failed += c.failed
+
+    def to_dict(self) -> dict[str, Any]:
+        total = Usage()
+        costs = [c["cost_usd"] for c in self.calls]
+        for c in self.calls:
+            total.add(Usage(c["input_tokens"], c["output_tokens"], c["reasoning_tokens"]))
+        known = [x for x in costs if x is not None]
+        return {
+            "calls": len(self.calls),
+            "input_tokens": total.input_tokens,
+            "output_tokens": total.output_tokens,
+            "reasoning_tokens": total.reasoning_tokens,
+            "total_tokens": total.total_tokens,
+            "cost_usd": sum(known) if known and len(known) == len(costs) else None,
+            "cost_is_estimate": True,
+            "cost_note": PRICING_DISCLAIMER,
+            "per_call": self.calls,
+            "fallbacks": self.failed,
+        }
 
 
 @dataclass
@@ -43,6 +97,7 @@ class PipelineResult:
     error: str | None = None
     notes: list = field(default_factory=list)
     elapsed_ms: int = 0
+    usage: dict = field(default_factory=dict)
 
     @property
     def verdict(self) -> str:
@@ -79,6 +134,7 @@ class PipelineResult:
             "notes": self.notes,
             "summary": self.summary(),
             "elapsed_ms": self.elapsed_ms,
+            "usage": self.usage,
         }
 
 
@@ -148,13 +204,43 @@ def run(
     max_repairs: int = 1,
     use_matiec: bool = True,
     chat: ChatFn = generate,
+    fallbacks: Sequence[ProviderConfig] = (),
+    on_event: EventFn | None = None,
+    stream_tokens: bool | None = None,
 ) -> PipelineResult:
-    """Run the full pipeline. If `code` is given it is verified as-is (no LLM)."""
+    """Run the full pipeline. If `code` is given it is verified as-is (no LLM).
+
+    ``fallbacks`` are backup providers tried (in order) if the main one fails.
+    ``on_event`` receives progress events, including streamed ``token`` events
+    (set ``stream_tokens=False`` to get progress events without streaming)."""
     t0 = time.monotonic()
     cfg = cfg or ProviderConfig("offline")
     st = resolve_station(station, task, code)
     notes: list[str] = []
     attempts: list[Attempt] = []
+    usage = UsageLog()
+    chain = [cfg, *fallbacks]
+
+    def emit(ev: dict[str, Any]) -> None:
+        if on_event:
+            on_event(ev)
+
+    def ask(messages: list[dict]) -> str:
+        """One model call (with retries and fallbacks); returns the reply text."""
+        want_stream = on_event is not None if stream_tokens is None else stream_tokens
+        on_token = (lambda t: emit({"type": "token", "text": t})) if want_stream else None
+        out = chat(chain, messages, on_token=on_token, on_event=emit)
+        comp = out if isinstance(out, Completion) else Completion(str(out))
+        usage.add(comp)
+        for f in comp.failed:
+            notes.append(f"{f['provider']} failed ({f['kind']}); used {comp.provider} instead.")
+        return comp.text
+
+    def finish(result: PipelineResult) -> PipelineResult:
+        result.usage = usage.to_dict()
+        result.elapsed_ms = int((time.monotonic() - t0) * 1000)
+        emit({"type": "stage", "stage": "done"})
+        return result
 
     if code is not None:
         source = "user"
@@ -170,17 +256,30 @@ def run(
         if score < 2:
             notes.append("The match is weak - the example may not do exactly what you asked.")
     else:
+        emit({"type": "stage", "stage": "generate"})
+        msgs = build_messages(task, st)
+        reply = ""
         try:
-            code = extract_code(chat(cfg, build_messages(task, st)))
+            reply = ask(msgs)
+            code = extract_code(reply)
         except LLMError as e:
-            comp = CompileResult(False, "none", [], "")
-            return PipelineResult(
-                task, st, cfg.public(), "", "llm", comp, error=str(e), elapsed_ms=int((time.monotonic() - t0) * 1000)
-            )
+            if not reply or max_repairs < 1:
+                comp = CompileResult(False, "none", [], "")
+                return finish(PipelineResult(task, st, cfg.public(), "", "llm", comp, error=str(e), notes=notes))
+            # The model answered, but without a usable program: ask once for just the code.
+            emit({"type": "reset"})
+            try:
+                code = extract_code(ask(reply_without_code(msgs, reply, str(e))))
+                max_repairs -= 1
+                notes.append("The first reply had no complete program; asked the model again.")
+            except LLMError as e2:
+                comp = CompileResult(False, "none", [], "")
+                return finish(PipelineResult(task, st, cfg.public(), "", "llm", comp, error=str(e2), notes=notes))
         source = "llm"
 
     if source == "llm" and (not station or station == "auto"):
         st = _better_station(code, st)
+    emit({"type": "stage", "stage": "verify"})
     comp, findings, scenarios, err = verify(code, st, task, use_matiec)
     # Self-repair loop (seed of stage 3): feed problems back to the model.
     n = 0
@@ -189,8 +288,10 @@ def run(
         if not problems:
             break
         attempts.append(Attempt(n + 1, code, problems))
+        emit({"type": "stage", "stage": "repair", "round": n + 1, "problems": len(problems)})
+        emit({"type": "reset"})
         try:
-            new_code = extract_code(chat(cfg, repair_messages(task, st, code, problems)))
+            new_code = extract_code(ask(repair_messages(task, st, code, problems)))
         except LLMError as e:
             notes.append(f"repair attempt {n + 1} failed: {e}")
             break
@@ -198,6 +299,7 @@ def run(
         code = new_code
         if not station or station == "auto":
             st = _better_station(code, st)
+        emit({"type": "stage", "stage": "verify"})
         comp, findings, scenarios, err = verify(code, st, task, use_matiec)
     if comp.ok and err is None and not scenarios:
         notes.append(
@@ -207,20 +309,24 @@ def run(
     if attempts:
         notes.append(f"The model's first answer had problems; ran {n} automatic repair round(s).")
 
-    return PipelineResult(
-        task,
-        st,
-        cfg.public(),
-        code,
-        source,
-        comp,
-        findings,
-        scenarios,
-        attempts,
-        err,
-        notes,
-        int((time.monotonic() - t0) * 1000),
-    )
+    used = [c for c in usage.calls if c["provider"] != cfg.provider]
+    public = cfg.public()
+    if used:  # a fallback answered: report who really did the work
+        public = {**public, "provider": used[-1]["provider"], "model": used[-1]["model"]}
+    return finish(PipelineResult(task, st, public, code, source, comp, findings, scenarios, attempts, err, notes))
+
+
+def reply_without_code(msgs: list[dict], reply: str, why: str) -> list[dict]:
+    """Follow-up messages used when a reply contained no complete PROGRAM."""
+    return [
+        *msgs,
+        {"role": "assistant", "content": reply[:4000]},
+        {
+            "role": "user",
+            "content": f"That reply was unusable: {why}. Reply again with ONLY one complete PROGRAM ... END_PROGRAM "
+            "in a single ```iecst code block. Keep it compact.",
+        },
+    ]
 
 
 def describe_result(r: PipelineResult) -> dict[str, Any]:

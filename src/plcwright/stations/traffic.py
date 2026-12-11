@@ -61,6 +61,7 @@ class TrafficStation(Station):
         OUT("PED_GREEN", "pedestrian green (walk) lamp", ("PED_WALK", "WALK")),
     ]
     estop = "FAULT"  # FAULT plays the e-stop role: force the safe state
+    auto_resume = True  # a crossing returns to its normal cycle by itself when the fault clears
     startup_off = ("PED_GREEN",)  # cars may show GREEN at power-up, pedestrians may not
     start = None
     stop = None
@@ -76,7 +77,8 @@ class TrafficStation(Station):
         "Use a CASE state machine with an INT state and TON timers. Exactly one car lamp is ON "
         "except in FAULT mode (flashing yellow: CAR_YELLOW toggles every 500 ms, everything else OFF). "
         "Keep at least 1 s all-red between car green and pedestrian green in both directions. "
-        "Car green has a minimum of 5 s before a pedestrian request is served."
+        "Car green has a minimum of 5 s before a pedestrian request is served. There is no START/STOP/E_STOP "
+        "here: when FAULT clears the normal cycle resumes by itself (this overrides the generic restart rule)."
     )
 
     def make_plant(self) -> Plant:

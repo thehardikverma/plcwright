@@ -177,3 +177,14 @@ def test_lint_without_station():
         )
     )
     assert any(f.rule == "SAF002" for f in fs)
+
+
+def test_traffic_lights_may_resume_by_themselves_after_a_fault():
+    from plcwright.examples import get_example
+    from plcwright.safety import lint
+    from plcwright.st import parse
+    from plcwright.stations import get_station
+
+    prog = parse(get_example("traffic_light").code)
+    assert not [f for f in lint(prog, get_station("traffic")) if f.rule == "SAF015"]
+    assert get_station("traffic").auto_resume and not get_station("conveyor").auto_resume

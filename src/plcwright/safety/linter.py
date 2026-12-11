@@ -477,13 +477,16 @@ class Linter:
                 f"`IF {self.estop_var} THEN {o} := FALSE; END_IF;`. A real machine also needs a hardwired "
                 "safety relay - software alone is not an e-stop.",
             )
-        for o in sorted(restarted - set(failed)):
+        resume_ok = bool(self.station and self.station.auto_resume)
+        for o in sorted((restarted - set(failed)) if not resume_ok else ()):
             self.add(
                 "SAF015",
                 "ERROR",
                 f"{o} switches back ON by itself after {self.estop_var} is released",
                 _assign_lines(self.prog, o),
-                "Clear the run latch on E-STOP so the operator must press START again (EN ISO 13850).",
+                "Clear the run latch on E-STOP so the operator must press START again (EN ISO 13850). Also clear every "
+                "pending latch, flag and timer (for example 'box seen' flags and delay timers) while E-STOP is active, "
+                "so queued actions cannot fire after it is released.",
             )
 
     def probe_startup(self):

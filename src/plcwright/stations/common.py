@@ -83,6 +83,7 @@ def estop(station: Station, binding: Binding, run_output: str, extra_init: dict 
         return None
     outs = safe_outs(station, binding)
     t_start, t_e, t_rel, t_restart = 500, 2500, 3500, 5000
+    t_reset = 4200  # RESET (if the station has one) is pressed after the E-STOP is released
     checks = [
         all_off_within(outs, t_e, ONE_SCAN, "E-STOP de-energises every actuator within one scan"),
         stays(
@@ -100,12 +101,15 @@ def estop(station: Station, binding: Binding, run_output: str, extra_init: dict 
     return Scenario(
         "estop",
         "Emergency stop",
-        f"Run, hit E-STOP at {fmt_t(t_e)}, release it at {fmt_t(t_rel)}, press START at {fmt_t(t_restart)}.",
+        f"Run, hit E-STOP at {fmt_t(t_e)}, release it at {fmt_t(t_rel)}, "
+        + (f"press RESET at {fmt_t(t_reset)}, " if has(binding, "RESET_PB") else "")
+        + f"press START at {fmt_t(t_restart)}. The machine must not restart before START.",
         t_restart + 1500,
         [
             Press(t_start, "START_PB"),
             Set(t_e, "E_STOP", True),
             Set(t_rel, "E_STOP", False),
+            *([Press(t_reset, "RESET_PB")] if has(binding, "RESET_PB") else []),
             Press(t_restart, "START_PB"),
         ],
         checks + interlock_checks(station, binding),

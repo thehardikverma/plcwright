@@ -55,15 +55,61 @@
           <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="paste your key">
           <button class="btn ghost small" id="toggle-key" type="button">show</button>
         </div>
-        <p class="help" id="key-note">Kept in this browser tab's memory only. Sent to your local server for each request, never stored or logged.</p>
-        <label class="check"><input type="checkbox" id="remember-key"> remember for this tab (sessionStorage)</label>
+        <label class="label" for="key-storage">Remember the key</label>
+        <select id="key-storage">
+          <option value="memory">No - this page's memory only (safest)</option>
+          <option value="session">For this tab (sessionStorage)</option>
+          <option value="local">On this device (localStorage)</option>
+        </select>
+        <p class="help" id="key-note">The key is sent to your local PLCwright server only for the request you make, then forgotten. It is never written to disk or logs.</p>
       </div>
-      <div class="row">
-        <div class="field"><label class="label" for="model">Model</label><input id="model" spellcheck="false"></div>
+      <div id="model-row">
+        <label class="label" for="model" id="model-label">Model</label>
+        <div class="key-input">
+          <input id="model" list="model-list" spellcheck="false" autocomplete="off">
+          <button class="btn ghost small" id="refresh-models" type="button" title="Fetch the models your key can use">refresh</button>
+        </div>
+        <datalist id="model-list"></datalist>
       </div>
-      <div class="row">
-        <div class="field"><label class="label" for="base-url">Base URL</label><input id="base-url" spellcheck="false"></div>
+      <div id="url-row">
+        <label class="label" for="base-url" id="url-label">Base URL</label>
+        <input id="base-url" spellcheck="false">
       </div>
+      <div id="version-row" hidden>
+        <label class="label" for="api-version">API version</label>
+        <input id="api-version" spellcheck="false" placeholder="2024-10-21">
+      </div>
+      <div class="btn-row">
+        <button class="btn small" id="test-btn" type="button">Test connection</button>
+        <button class="btn ghost small" id="forget-btn" type="button" title="Remove saved keys from this browser">Forget saved keys</button>
+      </div>
+      <div id="test-result" class="test-result" hidden></div>
+      <details class="adv">
+        <summary>Advanced settings</summary>
+        <div class="row">
+          <div class="field"><label class="label" for="temperature">Temperature</label><input id="temperature" type="number" min="0" max="2" step="0.1" value="0.2"></div>
+          <div class="field"><label class="label" for="max-tokens">Max tokens</label><input id="max-tokens" type="number" min="16" step="256" placeholder="auto"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label class="label" for="effort">Reasoning effort</label>
+            <select id="effort"><option value="">default</option><option>minimal</option><option>low</option><option>medium</option><option>high</option></select></div>
+          <div class="field"><label class="label" for="timeout">Timeout (s)</label><input id="timeout" type="number" min="5" max="1800" placeholder="auto"></div>
+        </div>
+        <p class="help">Reasoning models (OpenAI o-series / GPT-5, some Groq and DeepSeek models) ignore temperature; PLCwright adapts the request automatically.</p>
+      </details>
+      <details class="adv" id="backup">
+        <summary>Backup provider <span class="muted">(used if the main one fails or is rate limited)</span></summary>
+        <label class="label" for="fb-provider">Provider</label>
+        <select id="fb-provider"><option value="">None</option></select>
+        <div id="fb-fields" hidden>
+          <label class="label" for="fb-key">API key</label>
+          <input id="fb-key" type="password" autocomplete="off" spellcheck="false" placeholder="paste the backup key">
+          <label class="label" for="fb-model">Model</label>
+          <input id="fb-model" spellcheck="false" autocomplete="off" placeholder="default">
+          <label class="label" for="fb-url" id="fb-url-label">Base URL</label>
+          <input id="fb-url" spellcheck="false" placeholder="default">
+        </div>
+      </details>
     </section>
 
     <section class="card subtle">
@@ -79,7 +125,7 @@
         <b>matiec</b> (the OpenPLC compiler), runs a <b>safety lint</b>, and executes it against a
         <b>simulated station</b> with scripted test scenarios.</p>
       <ol class="steps-intro">
-        <li><b>Generate</b> – any LLM you bring (Gemini, Groq, OpenAI-compatible, Ollama) or offline examples</li>
+        <li><b>Generate</b> – any LLM you bring (OpenAI, Claude, Gemini, Groq, xAI, Mistral, DeepSeek, OpenRouter, Azure, Ollama, LM Studio and more) or offline examples</li>
         <li><b>Compile</b> – real IEC 61131-3 compiler errors with line numbers</li>
         <li><b>Safety</b> – e-stop, latches, timers, interlocks, power-up behaviour</li>
         <li><b>Simulate</b> – conveyor, tank, traffic light and star-delta stations</li>
@@ -87,9 +133,16 @@
       <p class="warning-text">Generated code is a draft. Have a qualified engineer review it before it runs on real equipment.</p>
     </div>
 
+    <section id="live" class="card live" hidden>
+      <div class="card-head"><h2 id="live-title">Asking the model…</h2><button class="btn ghost small" id="live-stop" type="button">Stop</button></div>
+      <div id="live-notices"></div>
+      <pre id="live-text" class="live-text" aria-live="polite"></pre>
+    </section>
+
     <div id="results" hidden>
       <div id="verdict" class="verdict"></div>
       <div class="pipeline" id="pipeline"></div>
+      <div id="usage" class="usage"></div>
       <div id="notes"></div>
 
       <section class="card">

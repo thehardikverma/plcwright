@@ -8,7 +8,8 @@ Gazebo cell, a fully autonomous fix loop, real hardware) can reuse them.
            task (plain English)
                   │
         ┌─────────▼─────────┐   llm/        prompts.py   - system prompt + station I/O contract
-        │ 1. Generate       │               providers.py - Gemini, Groq, OpenAI-compatible, Ollama (stdlib HTTP)
+        │ 1. Generate       │               providers/   - one small file per provider (13) over 4 wire protocols
+        │                   │               chain.py     - streaming, retry/backoff, fallback chain, model auto-pick
         │                   │   examples/   offline mode: closest tested example
         └─────────┬─────────┘
                   │ Structured Text
@@ -39,7 +40,11 @@ Gazebo cell, a fully autonomous fix loop, real hardware) can reuse them.
 | `safety/linter.py` | Safety rules. Static rules walk the AST; dynamic probes execute the program with randomised inputs (e-stop, power-up, stop dominance, interlocks). |
 | `stations/*` | A station = I/O contract + safety metadata (e-stop, safe outputs, interlocks) + plant model + scenarios. |
 | `sim/core.py` | Runs a scenario: applies operator/plant events, writes inputs, scans the program, steps the plant, records a trace, evaluates checks. |
-| `llm/*` | Bring-your-own-key providers using only `urllib`; prompts built from the station contract. |
+| `llm/providers/*` | Provider registry. Each provider is a small file (`ProviderInfo` + `register`); wire protocols (OpenAI chat incl. reasoning models and Azure, Anthropic Messages, Gemini, Ollama) are shared adapters with `chat()` (optionally streaming) and `list_models()`. |
+| `llm/http.py` | `urllib` client: JSON and SSE/NDJSON streaming, typed errors (auth, quota, rate limit, model not found, timeout, ...), key redaction. The only place that touches the network, which makes it a single seam for the fake network in tests. |
+| `llm/chain.py` | Retry with backoff (honours `Retry-After`), fallback chain across providers, model auto-pick, connection test. |
+| `llm/pricing.py`, `llm/data/pricing.json` | Approximate cost estimates from one editable price table. |
+| `llm/prompts.py`, `llm/extract.py` | Prompts built from the station contract; pulls the PROGRAM out of a reply (fences, `<think>` blocks, truncation). |
 | `pipeline.py` | Orchestrates the stages and the optional repair loop; returns a serialisable `PipelineResult`. |
 | `cli.py`, `web/` | User interfaces. The web server is the standard library `http.server`; the UI is plain HTML/CSS/JS with no external requests. |
 

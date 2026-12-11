@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plcwright"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source AI automation engineer: plain English -> IEC 61131-3 Structured Text, compile-checked, safety-linted and simulated."
 readme = "README.md"
 license = "Apache-2.0"
@@ -45,7 +45,7 @@ Changelog = "https://github.com/thehardikverma/plcwright/blob/main/CHANGELOG.md"
 where = ["src"]
 
 [tool.setuptools.package-data]
-plcwright = ["py.typed", "examples/*.st", "web/static/*"]
+plcwright = ["py.typed", "examples/*.st", "web/static/*", "llm/data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

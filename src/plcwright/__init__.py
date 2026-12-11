@@ -7,5 +7,5 @@ The project name lives in a few constants (PROJECT_NAME here, the
 `[project]` table in pyproject.toml), so renaming is easy.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 PROJECT_NAME = "PLCwright"

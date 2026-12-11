@@ -178,3 +178,34 @@ def test_star_delta_overlap_detected():
 
 
 _ = PlantEvent
+
+
+def test_batch_scenario_only_when_the_task_asks_for_counting():
+    from plcwright.examples import get_example
+    from plcwright.sim import simulate
+    from plcwright.st import parse
+    from plcwright.stations import get_station
+
+    prog = parse(get_example("batch_counter").code)
+    st = get_station("conveyor")
+    titles = lambda task: [s.title for s in simulate(prog, st, task)]  # noqa: E731
+    assert any("Batch" in t for t in titles("count 5 boxes, then stop the belt and light the lamp"))
+    assert any("Batch" in t for t in titles(""))  # no task text: judge by the program's I/O
+    assert not any("Batch" in t for t in titles("run the conveyor and pause 2 seconds per box"))
+
+
+def test_estop_scenario_presses_reset_when_the_station_has_one():
+    from plcwright.examples import get_example
+    from plcwright.sim import simulate
+    from plcwright.st import parse
+    from plcwright.stations import get_station
+
+    es = next(
+        s
+        for s in simulate(parse(get_example("tank_level").code), get_station("tank"), "")
+        if s.title == "Emergency stop"
+    )
+    assert "press RESET" in es.description and es.passed
+    plain = parse(get_example("conveyor_box_pause").code)  # declares no RESET_PB
+    es = next(s for s in simulate(plain, get_station("conveyor"), "") if s.title == "Emergency stop")
+    assert "RESET" not in es.description
