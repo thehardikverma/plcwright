@@ -1,0 +1,90 @@
+site_name: PLCwright
+site_description: Open-source AI automation engineer - plain English to compile-checked, safety-linted, simulated IEC 61131-3 Structured Text.
+site_url: https://thehardikverma.github.io/plcwright/
+repo_url: https://github.com/thehardikverma/plcwright
+repo_name: thehardikverma/plcwright
+edit_uri: edit/main/docs/
+copyright: Copyright &copy; PLCwright contributors - Apache License 2.0
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  icon:
+    repo: fontawesome/brands/github
+
+extra_css:
+  - stylesheets/extra.css
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Concepts: concepts.md
+  - Reference:
+      - Model providers (BYOK): llm-providers.md
+      - Simulated stations: stations.md
+      - I/O bridge, Modbus and the 3D cell: io-bridge.md
+      - Safety rules: safety-rules.md
+      - Structured Text support: st-support.md
+  - Project:
+      - Architecture: architecture.md
+      - Roadmap: ROADMAP.md
+      - Contributing: contributing.md
+      - Releasing: releasing.md
+      - Security policy: security.md
+      - Changelog: changelog.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+plugins:
+  - search
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/thehardikverma/plcwright

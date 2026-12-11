@@ -16,7 +16,7 @@ were written to look for. Passing every check does **not** make a program safe.
   isolated from anything that can move or hurt someone.
 
 The software is provided "AS IS", without warranty of any kind (see the
-Apache-2.0 [LICENSE](LICENSE), sections 7 and 8).
+Apache-2.0 [LICENSE](https://github.com/thehardikverma/plcwright/blob/main/LICENSE), sections 7 and 8).
 
 ## API key handling
 
@@ -33,15 +33,52 @@ PLCwright is bring-your-own-key. Its design goals for keys:
 ### Running the web UI safely
 
 - The server binds to `127.0.0.1` by default. Only use `--host 0.0.0.0` inside
-  a container or on a trusted network. Anyone who can reach the port can use
-  the UI **and any API keys set in the server's environment**.
+  a container or on a trusted network.
+- **Access token.** On a non-loopback address the server generates a random
+  access token at start-up and prints it together with a ready-to-open link
+  (`http://host:8765/#token=...`; the UI moves it into `sessionStorage` and
+  removes it from the address bar). Every `/api/*` call then needs
+  `Authorization: Bearer <token>`; the page itself and `/healthz` stay public.
+  Set your own with `--token` / `PLCWRIGHT_TOKEN` (also works on loopback).
+  `--no-auth` turns it off - only do that behind a reverse proxy that
+  authenticates. Anyone with the token can use the UI and any API keys in the
+  server's environment.
+- **Limits.** At most `PLCWRIGHT_MAX_CONCURRENT` (default 4) runs, checks,
+  model lists and connection tests execute at once, and each client address
+  may start `PLCWRIGHT_RATE_LIMIT` (default 60) of them per minute. Excess
+  requests get HTTP 429 with `Retry-After`. `0` disables either limit. Client
+  sockets time out after 60 s.
+- **Outbound requests (SSRF protection).** The browser chooses provider URLs,
+  so the server only connects to **public** addresses by default. Loopback,
+  private (RFC 1918, unique-local IPv6), link-local / cloud-metadata
+  (`169.254.169.254`, `fd00:ec2::254`, `100.100.100.200`), carrier-grade NAT,
+  multicast and reserved addresses are refused. The check runs *when names are
+  resolved*, for every connection the request makes, so DNS rebinding and
+  redirects to internal addresses are blocked too.
+  - Ollama and LM Studio may use `localhost` when local providers are enabled:
+    automatically when the server is bound to loopback, otherwise with
+    `--allow-local-providers` / `PLCWRIGHT_ALLOW_LOCAL_PROVIDERS=1`
+    (`=0` turns it off on loopback too). Other providers never get localhost
+    this way.
+  - Operators can allow internal targets with `PLCWRIGHT_ALLOWED_UPSTREAMS`:
+    comma-separated host names, IP addresses or CIDR networks, e.g.
+    `PLCWRIGHT_ALLOWED_UPSTREAMS=host.docker.internal,10.20.0.0/16`. Hosts of
+    base URLs set in the server's environment (`OLLAMA_HOST`,
+    `OPENAI_COMPAT_BASE_URL`, ...) and of `HTTP(S)_PROXY` are trusted
+    automatically.
+  - With an HTTP(S) proxy configured, the proxy resolves the target, so egress
+    rules must also be enforced there. Some networks (fake-IP DNS) resolve
+    every name into `198.18.0.0/15`; allow that range explicitly if so.
+  - The CLI is not restricted: it runs as you, with your own configuration.
 - Requests whose `Host` header is not localhost (or the bound host, or a name
   in `PLCWRIGHT_ALLOWED_HOSTS`) are rejected, which blocks DNS-rebinding
-  attacks. POSTs must be `application/json`, so other websites cannot submit
-  forms to it. A strict Content-Security-Policy is sent and the UI makes no
-  third-party requests.
-- There is no authentication. Put a reverse proxy with authentication in
-  front of it if you need to share it.
+  attacks on the server itself. POSTs must be `application/json`, so other
+  websites cannot submit forms to it. A strict Content-Security-Policy is sent
+  and the UI makes no third-party requests.
+- A key set in the *server's* environment is only used for the provider's default
+  or operator-configured endpoint. If a browser asks for a different base URL
+  without supplying its own key, the request is refused, so a client cannot make
+  the server send its key to a host of its choosing.
 
 ## Supported versions
 

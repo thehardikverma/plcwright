@@ -48,7 +48,7 @@ def test_cli_misc(capsys, tmp_path):
 
 @pytest.fixture(scope="module")
 def server():
-    httpd = make_server("127.0.0.1", 0)
+    httpd = make_server("127.0.0.1", 0, rate_limit=0)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     yield httpd.server_port
@@ -98,7 +98,7 @@ def test_web_run_and_check(server):
 def test_web_security(server, capfd, net):
     import urllib.error
 
-    net.on("127.0.0.1:9", urllib.error.URLError(ConnectionRefusedError("refused")))
+    net.on("llm.example.test:9", urllib.error.URLError(ConnectionRefusedError("refused")))
     assert req(server, "GET", "/api/meta", headers={"Host": "evil.example"})[0] == 403
     c = http.client.HTTPConnection("127.0.0.1", server)
     c.request("POST", "/api/run", body="{}", headers={"Content-Type": "text/plain"})
@@ -117,7 +117,7 @@ def test_web_security(server, capfd, net):
                 "provider": "compatible",
                 "api_key": "sk-TOPSECRET-123",
                 "model": "m",
-                "base_url": "http://127.0.0.1:9/v1",
+                "base_url": "http://llm.example.test:9/v1",
             },
             "repairs": 0,
         },
@@ -412,3 +412,37 @@ def test_cli_settings_reach_the_request(net, monkeypatch, capsys):
     p = net.last.json
     assert p["max_completion_tokens"] == 777 and p["reasoning_effort"] == "low" and "temperature" not in p
     capsys.readouterr()
+
+
+def test_server_env_key_is_never_sent_to_a_browser_chosen_base_url(monkeypatch):
+    """A client must not be able to read the server's API key by pointing the server at its own host."""
+    from plcwright.llm import ConfigError
+    from plcwright.web.server import provider_from_request
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-SERVER-ENV-KEY")
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    assert provider_from_request({"provider": "openai"}).api_key == "sk-SERVER-ENV-KEY"
+    with pytest.raises(ConfigError, match="refusing"):
+        provider_from_request({"provider": "openai", "base_url": "https://attacker.example/v1"})
+    # the client's own key may go to its own endpoint
+    cfg = provider_from_request({"provider": "openai", "api_key": "mine", "base_url": "https://my.example/v1"})
+    assert cfg.api_key == "mine" and cfg.base_url == "https://my.example/v1"
+    # the operator-configured endpoint is trusted
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://corp-proxy.example/v1")
+    cfg = provider_from_request({"provider": "openai", "base_url": "https://corp-proxy.example/v1/"})
+    assert cfg.api_key == "sk-SERVER-ENV-KEY"
+
+
+def test_web_rejects_badly_typed_fields_with_400_not_500(server):
+    for body in (
+        {"task": "x", "provider": {"provider": "offline"}, "repairs": [1]},
+        {"task": "x", "station": ["conveyor"]},
+        {"task": "x", "station": {"a": 1}},
+    ):
+        assert req(server, "POST", "/api/run", body)[0] == 400
+    assert req(server, "POST", "/api/check", {"code": "x", "station": ["a"]})[0] == 400
+
+
+def test_web_deeply_nested_program_is_a_400(server):
+    code = "PROGRAM p\nVAR x : BOOL; END_VAR\nx := " + "(" * 5000 + "TRUE" + ")" * 5000 + ";\nEND_PROGRAM"
+    assert req(server, "POST", "/api/check", {"code": code, "station": "conveyor"})[0] == 400

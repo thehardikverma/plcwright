@@ -79,7 +79,7 @@ key, endpoint and model with the cheapest possible call and reports the latency.
 
 ## Cost estimates
 
-Prices live in one data file, [`src/plcwright/llm/data/pricing.json`](../src/plcwright/llm/data/pricing.json):
+Prices live in one data file, [`src/plcwright/llm/data/pricing.json`](https://github.com/thehardikverma/plcwright/blob/main/src/plcwright/llm/data/pricing.json):
 US dollars per million input and output tokens, matched by provider and model
 name. They are **approximate list prices**, free tiers are not modelled, models
 that are not in the file show "cost unknown", and local providers cost 0. OpenRouter
@@ -123,4 +123,4 @@ generation.
 - The test suite never touches the network: every provider is tested against a
   fake HTTP layer.
 
-See [SECURITY.md](../SECURITY.md) for the full threat model.
+See [security policy](security.md) for the full threat model.

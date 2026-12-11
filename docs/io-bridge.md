@@ -6,7 +6,7 @@ Each PLCwright station can be backed by:
 | bridge | what is on the other side |
 |---|---|
 | `PlantBridge` | the built-in simulated plant (what `plcwright run` uses) |
-| `ModbusBridge` | any Modbus TCP device: `plcwright io serve`, the [ROS 2 / Gazebo cell](../integrations/ros2/README.md), an ESP32, a remote I/O island |
+| `ModbusBridge` | any Modbus TCP device: `plcwright io serve`, the [ROS 2 / Gazebo cell](https://github.com/thehardikverma/plcwright/tree/main/integrations/ros2), an ESP32, a remote I/O island |
 | `MemoryBridge` | a dictionary (tests, custom glue) |
 
 A `SoftPLC` runs a program's scan cycle (read inputs, execute, write outputs) against any bridge.

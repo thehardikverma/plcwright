@@ -2,15 +2,24 @@
 "use strict";
 
 const $ = (s) => document.querySelector(s);
-const state = { meta: null, result: null, scenario: 0, apiKey: "" };
+const state = { meta: null, result: null, scenario: 0, apiKey: "", token: "" };
+const TOKEN_KEY = "plcwright.token";
 const KEY_STORE = "plcwright.session";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* Screen-reader announcements (polite status region). */
+function announce(msg) {
+  const r = $("#sr-status");
+  r.textContent = "";
+  setTimeout(() => { r.textContent = msg; }, 30);
+}
 
 function toast(msg, isError = false) {
   const t = $("#toast");
   t.textContent = msg;
   t.className = "toast" + (isError ? " error" : "");
+  t.setAttribute("role", isError ? "alert" : "status");
   t.hidden = false;
   clearTimeout(toast._t);
   toast._t = setTimeout(() => (t.hidden = true), isError ? 6000 : 2500);
@@ -22,10 +31,37 @@ function busy(on, text = "Working…") {
   $("#run-btn").disabled = on;
 }
 
-async function api(path, body) {
-  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+/* Access token: from the start-up link (#token=...), then this tab's sessionStorage. */
+function loadToken() {
+  const m = location.hash.match(/(?:^#|&)token=([^&]+)/);
+  if (m) {
+    state.token = decodeURIComponent(m[1]);
+    try { sessionStorage.setItem(TOKEN_KEY, state.token); } catch (e) { /* private mode */ }
+    history.replaceState(null, "", location.pathname + location.search);
+  } else {
+    try { state.token = sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { state.token = ""; }
+  }
+}
+
+function authHeaders(extra = {}) {
+  return state.token ? { ...extra, Authorization: `Bearer ${state.token}` } : extra;
+}
+
+function askToken() {
+  const t = window.prompt("This PLCwright server needs an access token. It was printed in the terminal (or `docker logs`) when the server started. Paste it here:");
+  if (!t || !t.trim()) return false;
+  state.token = t.trim();
+  try { sessionStorage.setItem(TOKEN_KEY, state.token); } catch (e) { /* private mode */ }
+  return true;
+}
+
+async function api(path, body, retried = false) {
+  const opts = body === undefined
+    ? { headers: authHeaders() }
+    : { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(body) };
   let res;
   try { res = await fetch(path, opts); } catch (e) { throw new Error("cannot reach the local server - is it still running?"); }
+  if (res.status === 401 && !retried && askToken()) return api(path, body, true);
   let data;
   try { data = await res.json(); } catch (e) { throw new Error(`server returned HTTP ${res.status}`); }
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -236,7 +272,8 @@ function renderResult(r) {
   const icon = { pass: "✓", warn: "!", fail: "✕" }[v];
   const head = { pass: "All checks passed", warn: "Passed with warnings", fail: "Needs work" }[v];
   $("#verdict").className = `verdict ${v}`;
-  $("#verdict").innerHTML = `<div class="icon">${icon}</div><div><div class="big">${head}</div>
+  announce(`${head}. Compile ${sm.compile_ok ? "OK" : "failed"}, ${sm.findings.ERROR} safety errors, ${sm.findings.WARNING} warnings, ${sm.scenarios_passed} of ${sm.scenarios_total} scenarios passed.`);
+  $("#verdict").innerHTML = `<div class="icon" aria-hidden="true">${icon}</div><div><div class="big">${head}</div>
     <div class="sub">${esc(r.station.title)} · compile ${sm.compile_ok ? "OK" : "failed"} · ${sm.findings.ERROR} safety errors, ${sm.findings.WARNING} warnings · scenarios ${sm.scenarios_passed}/${sm.scenarios_total} · ${(r.elapsed_ms / 1000).toFixed(1)} s</div></div>`;
 
   const genOk = !!r.code;
@@ -246,7 +283,7 @@ function renderResult(r) {
     ["Safety", !r.compile.ok ? "skipped" : sm.findings.ERROR ? `${sm.findings.ERROR} errors` : sm.findings.WARNING ? `${sm.findings.WARNING} warnings` : "clean", !r.compile.ok ? "skip" : sm.findings.ERROR ? "err" : sm.findings.WARNING ? "warn" : "ok"],
     ["Simulate", !sm.scenarios_total ? "skipped" : `${sm.scenarios_passed}/${sm.scenarios_total} scenarios`, !sm.scenarios_total ? "skip" : sm.scenarios_passed === sm.scenarios_total ? "ok" : "err"],
   ];
-  $("#pipeline").innerHTML = steps.map(([t, d, c], i) => `<div class="step"><div class="dot ${c}">${c === "ok" ? "✓" : c === "skip" ? "–" : c === "warn" ? "!" : "✕"}</div><div><div class="t">${i + 1}. ${t}</div><div class="d">${esc(d)}</div></div></div>`).join("");
+  $("#pipeline").innerHTML = steps.map(([t, d, c], i) => `<div class="step"><div class="dot ${c}" aria-hidden="true">${c === "ok" ? "✓" : c === "skip" ? "–" : c === "warn" ? "!" : "✕"}</div><div><div class="t">${i + 1}. ${t}<span class="sr-only"> - ${c === "ok" ? "passed" : c === "skip" ? "skipped" : c === "warn" ? "warnings" : "failed"}</span></div><div class="d">${esc(d)}</div></div></div>`).join("");
 
   renderUsage(r);
   const notes = (r.notes || []).map((n) => `<div class="note">${esc(n)}</div>`);
@@ -284,7 +321,7 @@ function renderCompile(r) {
   if (!r.code) { $("#compile").innerHTML = `<p class="muted">No code was generated.</p>`; return; }
   let html = `<div class="backend">${esc(c.backend_note)}</div>`;
   if (c.ok && !c.messages.length) html += `<div class="okline">✓ No compiler errors.</div>`;
-  html += c.messages.map((m) => `<div class="msg"><span class="ln" data-line="${m.line}">${m.line ? "line " + m.line : "—"}</span><div class="body">${badge(m.severity === "error" ? "err" : "warn", m.severity)} ${esc(m.message)} <span class="rule">${esc(m.source)}</span></div></div>`).join("");
+  html += c.messages.map((m) => `<div class="msg"><button type="button" class="ln" data-line="${m.line}" ${m.line ? `aria-label="Go to line ${m.line}"` : "disabled"}>${m.line ? "line " + m.line : "—"}</button><div class="body">${badge(m.severity === "error" ? "err" : "warn", m.severity)} ${esc(m.message)} <span class="rule">${esc(m.source)}</span></div></div>`).join("");
   $("#compile").innerHTML = html;
 }
 
@@ -294,7 +331,7 @@ function renderFindings(r) {
   $("#safety-badge").innerHTML = !r.compile.ok ? badge("skip", "skipped") : e ? badge("err", `${e} ERROR${e > 1 ? "S" : ""}`) : w ? badge("warn", `${w} WARNING${w > 1 ? "S" : ""}`) : badge("ok", "CLEAN");
   if (!r.compile.ok) { $("#findings").innerHTML = `<p class="muted">Fix the compile errors first.</p>`; return; }
   if (!f.length) { $("#findings").innerHTML = `<div class="okline">✓ No safety findings. E-stop, latches, timers, interlocks and power-up behaviour look right.</div>`; return; }
-  $("#findings").innerHTML = f.map((x) => `<div class="msg"><span class="ln" data-line="${x.lines[0] || 0}">${x.lines.length ? "line " + x.lines.join(", ") : "—"}</span>
+  $("#findings").innerHTML = f.map((x) => `<div class="msg"><button type="button" class="ln" data-line="${x.lines[0] || 0}" ${x.lines.length ? `aria-label="Go to line ${x.lines[0]}"` : "disabled"}>${x.lines.length ? "line " + x.lines.join(", ") : "—"}</button>
     <div class="body">${badge(x.severity, x.severity)} ${esc(x.message)} <span class="rule">${esc(x.rule)}</span>${x.hint ? `<div class="hint">Fix: ${esc(x.hint)}</div>` : ""}</div></div>`).join("");
 }
 
@@ -307,7 +344,7 @@ function renderScenarios(r) {
     $("#scenario-detail").innerHTML = `<p class="muted">${r.compile.ok ? "No scenarios apply to this program's I/O. Use the station's I/O names to enable simulation." : "Fix the compile errors first."}</p>`;
     return;
   }
-  $("#scenario-list").innerHTML = sc.map((s, i) => `<button class="scn ${i === state.scenario ? "active" : ""}" data-i="${i}"><span class="s ${s.passed ? "ok" : "err"}"></span><span>${esc(s.title)}</span></button>`).join("");
+  $("#scenario-list").innerHTML = sc.map((s, i) => `<button type="button" class="scn ${i === state.scenario ? "active" : ""}" data-i="${i}" aria-pressed="${i === state.scenario}"><span class="s ${s.passed ? "ok" : "err"}" aria-hidden="true"></span><span>${esc(s.title)}<span class="sr-only"> - ${s.passed ? "passed" : "failed"}</span></span></button>`).join("");
   renderScenario(sc[state.scenario]);
 }
 
@@ -319,7 +356,7 @@ function renderScenario(s) {
   $("#scenario-detail").innerHTML = `<h3>${esc(s.title)} ${s.passed ? badge("ok", "PASS") : badge("err", "FAIL")}</h3>
     <p class="desc">${esc(s.description)}</p>${s.error ? `<div class="note error">${esc(s.error)}</div>` : ""}
     <ul class="checks">${checks}</ul><div class="chart" id="chart"></div>
-    <div class="timeline"><table>${tl || '<tr><td class="muted">no signal changes</td></tr>'}</table></div>`;
+    <div class="timeline" tabindex="0" role="region" aria-label="Event timeline"><table>${tl || '<tr><td class="muted">no signal changes</td></tr>'}</table></div>`;
   drawChart(s);
 }
 
@@ -330,7 +367,7 @@ function drawChart(s) {
   const H = TOP + sigs.length * ROW + 24;
   const T = Math.max(1, s.duration_ms);
   const x = (t) => L + (t / T) * (W - L - R);
-  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="signal timeline">`;
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Signal chart for ${sigs.map(esc).join(", ")}. The timeline table below lists every change.">`;
   const tick = T > 30000 ? 10000 : T > 10000 ? 2000 : 1000;
   for (let t = 0; t <= T; t += tick) svg += `<line x1="${x(t)}" y1="${TOP - 4}" x2="${x(t)}" y2="${H - 20}" stroke="#1e293b"/><text x="${x(t)}" y="${H - 6}" text-anchor="middle">${t / 1000}s</text>`;
   for (const e of s.timeline.filter((e) => e.kind === "event")) svg += `<g><title>${esc((e.t_ms / 1000).toFixed(2) + " s: " + e.text)}</title><path d="M${x(e.t_ms) - 5} 4 L${x(e.t_ms) + 5} 4 L${x(e.t_ms)} 13 Z" fill="#f59e0b"/><line x1="${x(e.t_ms)}" y1="13" x2="${x(e.t_ms)}" y2="${H - 20}" stroke="#f59e0b" stroke-opacity=".35" stroke-dasharray="3 3"/></g>`;
@@ -373,7 +410,8 @@ function liveNotice(text, cls = "") {
 }
 
 async function streamRun(body, onEvent, signal) {
-  const res = await fetch("/api/run/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+  let res = await fetch("/api/run/stream", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(body), signal });
+  if (res.status === 401 && askToken()) res = await fetch("/api/run/stream", { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(body), signal });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try { msg = (await res.json()).error || msg; } catch (e) { /* keep status */ }
@@ -414,6 +452,8 @@ async function runTask() {
   $("#run-btn").disabled = true;
   $("#empty").hidden = true; $("#results").hidden = true; $("#live").hidden = false;
   $("#live-title").textContent = `Asking ${info.title}…`;
+  $("#live-text").setAttribute("aria-busy", "true");
+  announce(`Asking ${info.title}. The answer is streamed below.`);
   $("#live-notices").innerHTML = ""; $("#live-text").textContent = "";
   $("#live-stop").hidden = false;
   let finished = false;
@@ -422,7 +462,7 @@ async function runTask() {
       if (ev.type === "token") { const t = $("#live-text"); t.textContent += ev.text; t.scrollTop = t.scrollHeight; }
       else if (ev.type === "reset") $("#live-text").textContent = "";
       else if (ev.type === "provider") $("#live-title").textContent = `Asking ${providerInfo(ev.provider).title}${ev.model ? " · " + ev.model : ""}…`;
-      else if (ev.type === "stage") $("#live-title").textContent = ev.stage === "verify" ? "Compiling, linting and simulating…" : ev.stage === "repair" ? `Fixing ${ev.problems} problem(s) (round ${ev.round})…` : $("#live-title").textContent;
+      else if (ev.type === "stage") { $("#live-title").textContent = ev.stage === "verify" ? "Compiling, linting and simulating…" : ev.stage === "repair" ? `Fixing ${ev.problems} problem(s) (round ${ev.round})…` : $("#live-title").textContent; announce($("#live-title").textContent); }
       else if (ev.type === "retry") liveNotice(`${ev.kind.replace("_", " ")} - retrying in ${ev.wait} s (attempt ${ev.attempt})`, "warn");
       else if (ev.type === "fallback") liveNotice(`${ev.from} failed (${ev.kind}) - switching to ${ev.to}`, "warn");
       else if (ev.type === "model") liveNotice(`Model '${ev.from}' is not available - using '${ev.to}'`, "warn");
@@ -433,7 +473,7 @@ async function runTask() {
   } catch (e) {
     if (e.name === "AbortError") { $("#live-title").textContent = "Stopped"; }
     else { liveNotice(e.message, "error"); $("#live-title").textContent = "Request failed"; toast(e.message, true); }
-  } finally { $("#run-btn").disabled = false; $("#live-stop").hidden = true; state.abort = null; }
+  } finally { $("#run-btn").disabled = false; $("#live-stop").hidden = true; $("#live-text").setAttribute("aria-busy", "false"); state.abort = null; }
 }
 
 async function recheck() {
@@ -469,6 +509,7 @@ function download() {
 }
 
 async function init() {
+  loadToken();
   state.meta = await api("/api/meta");
   document.title = `${state.meta.name} – AI automation engineer`;
   $("#brand-name").textContent = state.meta.name;
@@ -482,7 +523,7 @@ async function init() {
     $("#provider").insertAdjacentHTML("beforeend", `<option value="${esc(p.id)}">${esc(p.title)}</option>`);
     if (p.id !== "offline") $("#fb-provider").insertAdjacentHTML("beforeend", `<option value="${esc(p.id)}">${esc(p.title)}</option>`);
   }
-  $("#example-chips").innerHTML = state.meta.examples.map((e) => `<button class="chip ${e.unsafe ? "danger" : ""}" data-id="${esc(e.id)}" title="${esc(e.task)}">${esc(e.title)}</button>`).join("");
+  $("#example-chips").innerHTML = state.meta.examples.map((e) => `<button type="button" class="chip ${e.unsafe ? "danger" : ""}" data-id="${esc(e.id)}" title="${esc(e.task)}">${esc(e.title)}</button>`).join("");
 
   const savedProvider = loadSaved();
   $("#provider").value = providerInfo(savedProvider || "") ? savedProvider : (state.meta.env_provider || "offline");
@@ -506,7 +547,7 @@ async function init() {
   $("#test-btn").addEventListener("click", testConnection);
   $("#refresh-models").addEventListener("click", () => refreshModels(false));
   $("#live-stop").addEventListener("click", () => state.abort && state.abort.abort());
-  $("#toggle-key").addEventListener("click", () => { const k = $("#api-key"); k.type = k.type === "password" ? "text" : "password"; $("#toggle-key").textContent = k.type === "password" ? "show" : "hide"; });
+  $("#toggle-key").addEventListener("click", () => { const k = $("#api-key"); k.type = k.type === "password" ? "text" : "password"; $("#toggle-key").textContent = k.type === "password" ? "show" : "hide"; $("#toggle-key").setAttribute("aria-pressed", String(k.type !== "password")); });
   $("#provider-pill").addEventListener("click", () => { $("#provider-card").scrollIntoView({ behavior: "smooth" }); $("#provider").focus(); });
   $("#station").addEventListener("change", (e) => e.target.value !== "auto" && renderIO(e.target.value));
   $("#run-btn").addEventListener("click", runTask);
@@ -517,14 +558,22 @@ async function init() {
   $("#code").addEventListener("input", () => { renderEditor(); $("#code-source").textContent = "edited - press Re-verify"; });
   $("#code").addEventListener("scroll", (e) => { $(".highlight").scrollLeft = e.target.scrollLeft; });
   $("#code").addEventListener("keydown", (e) => {
-    if (e.key === "Tab") { e.preventDefault(); const t = e.target, s = t.selectionStart; t.setRangeText("    ", s, t.selectionEnd, "end"); renderEditor(); }
+    // Tab indents; Esc first lets the next Tab move focus out (no keyboard trap).
+    if (e.key === "Escape") { state.tabEscapes = true; return; }
+    if (e.key === "Tab" && !state.tabEscapes && !e.shiftKey) { e.preventDefault(); const t = e.target, s = t.selectionStart; t.setRangeText("    ", s, t.selectionEnd, "end"); renderEditor(); }
+    else state.tabEscapes = false;
   });
   $("#example-chips").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) loadExample(b.dataset.id); });
   document.addEventListener("click", (e) => {
     const ln = e.target.closest(".ln");
     if (ln && Number(ln.dataset.line)) jumpToLine(Number(ln.dataset.line));
     const scn = e.target.closest(".scn");
-    if (scn) { state.scenario = Number(scn.dataset.i); renderScenarios(state.result); }
+    if (scn) {
+      state.scenario = Number(scn.dataset.i);
+      renderScenarios(state.result);
+      const again = document.querySelector(`.scn[data-i="${state.scenario}"]`);
+      if (again) again.focus();  // re-rendering must not drop keyboard focus
+    }
   });
   window.addEventListener("resize", () => { if (state.result && state.result.scenarios.length) drawChart(state.result.scenarios[state.scenario]); });
 }

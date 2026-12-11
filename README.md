@@ -6,6 +6,7 @@
 Describe a machine in plain English – get IEC 61131-3 Structured Text that is
 compile-checked, safety-linted and tested against a simulated machine.
 
+[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-526cfe.svg)](https://thehardikverma.github.io/plcwright/)
 [![CI](https://github.com/thehardikverma/plcwright/actions/workflows/ci.yml/badge.svg)](https://github.com/thehardikverma/plcwright/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
@@ -14,6 +15,8 @@ compile-checked, safety-linted and tested against a simulated machine.
 ![Runtime deps: 0](https://img.shields.io/badge/runtime%20deps-0-success.svg)
 
 ![PLCwright demo](docs/images/demo.gif)
+
+**[Documentation](https://thehardikverma.github.io/plcwright/)** · [Getting started](https://thehardikverma.github.io/plcwright/getting-started/) · [Roadmap](docs/ROADMAP.md) · [Discussions](https://github.com/thehardikverma/plcwright/discussions)
 
 </div>
 
@@ -107,8 +110,12 @@ sign-up links and free-tier notes: [docs/llm-providers.md](docs/llm-providers.md
 
 Without matiec, PLCwright uses its own parser and type checker. matiec adds full IEC 61131-3 checking.
 
-- **Linux / macOS / WSL**: `bash scripts/build_matiec.sh` (needs `git build-essential autoconf automake libtool bison flex`).
-  It builds into `tools/matiec/`, which PLCwright finds automatically.
+- **Linux / macOS / WSL**: `plcwright install-matiec` (needs `git build-essential autoconf automake libtool bison flex`;
+  on macOS `brew install autoconf automake libtool bison flex`). It builds into your user data folder
+  (`~/.local/share/plcwright/matiec` on Linux), which PLCwright finds automatically. In a source checkout
+  `bash scripts/build_matiec.sh` does the same into `tools/matiec/`.
+- PLCwright also finds matiec on `PATH`, in `MATIEC_PATH`, and where OpenPLC v3, Beremiz or the Docker image put it.
+  `plcwright doctor` shows what was found and what to do if nothing was.
 - **Windows**: run the script inside [WSL](https://learn.microsoft.com/windows/wsl/install), use Docker (below), or point
   `MATIEC_PATH` at an existing `iec2c.exe` build. Everything else works natively on Windows.
 
@@ -120,7 +127,11 @@ docker run --rm -p 127.0.0.1:8765:8765 plcwright                       # offline
 docker run --rm -p 127.0.0.1:8765:8765 -e GEMINI_API_KEY=... plcwright # with a server-side key
 ```
 
-The image includes matiec. Open <http://localhost:8765>.
+The image includes matiec. Because the server listens on `0.0.0.0` inside the container, it prints an **access token**
+and a link with it (`http://localhost:8765/#token=...`) at start-up - open that link, or see `docker logs`. Pass
+`-e PLCWRIGHT_TOKEN=...` to choose your own. To use Ollama running on the host, add
+`-e OLLAMA_HOST=http://host.docker.internal:11434` (Linux: also `--add-host=host.docker.internal:host-gateway`).
+See [SECURITY.md](SECURITY.md) for the access token, rate limits and outbound-request rules.
 
 ## Screenshots
 
@@ -191,16 +202,19 @@ and results are reproducible. Architecture: [docs/architecture.md](docs/architec
 
 ## Roadmap
 
-- **Stage 1 – PLC copilot (this release):** task → ST → compile → safety lint → simulation, BYOK providers, web UI.
-- **Stage 2 – virtual factory cell:** a ROS 2 + Gazebo cell (conveyor, sensors, pick-and-place arm with MoveIt)
-  controlled by the PLC program through OpenPLC / Modbus, so the same program drives a 3D simulation.
-- **Stage 3 – self-commissioning loop:** the agent generates both PLC and robot code, runs the cell scenarios, reads
-  failures and fixes itself until all checks pass (the repair loop in this release is the seed).
-- **Stage 4 – real hardware:** ESP32-based I/O (Modbus TCP), OpenPLC runtime on a Raspberry Pi, low-cost arms such as
-  the SO-101, plus hardware-in-the-loop tests.
+The full, prioritised plan - with competitor comparison and a GitHub issue for every item - is in
+[docs/ROADMAP.md](docs/ROADMAP.md) ([site](https://thehardikverma.github.io/plcwright/ROADMAP/)). Summary:
 
-Also planned: more stations, user-defined function blocks, PLCopen XML export, ladder view.
-Ideas and help are welcome – see [CONTRIBUTING.md](CONTRIBUTING.md).
+| Milestone | Theme | Highlights |
+| --- | --- | --- |
+| **v0.3 - Trust & reach** *(next)* | Easy to get, easy to trust, usable by other tools | PyPI release, **MCP server** for AI agents, **PLCopen XML export** (CODESYS / TwinCAT / OpenPLC Editor), PLCwright-Bench accuracy benchmark, web-server hardening, `install-matiec`, explain & document, hosted demo |
+| **v0.4 - Connect & verify** | From simulated to provable and connected | **Formal verification** with replayable counterexamples, deploy to **OpenPLC Runtime**, Modbus / OPC UA plant server (hardware-in-the-loop), generated test suites, ladder view, CODESYS / TwinCAT / SCL dialects, functional-safety guidance |
+| **v1.0 - Virtual commissioning** | The original vision | ROS 2 + Gazebo factory cell, self-commissioning loop (agent writes PLC *and* robot code and fixes itself against the cell), VS Code extension, real hardware (ESP32, Raspberry Pi, SO-101) |
+
+In progress on their own tracks: generation accuracy, a broader Structured Text subset (user-defined function blocks,
+arrays) and the ROS 2 cell. Vote, comment or claim items in the
+[issue tracker](https://github.com/thehardikverma/plcwright/issues) or start a
+[discussion](https://github.com/thehardikverma/plcwright/discussions); see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development
 
@@ -209,6 +223,7 @@ pip install -e ".[dev]"
 pytest --cov          # tests
 ruff check src tests scripts && ruff format --check src tests scripts
 mypy
+pip install -e ".[docs]" && mkdocs serve   # preview the docs site
 ```
 
 ## License and credits
