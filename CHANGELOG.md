@@ -18,6 +18,28 @@ All notable changes to this project are documented here. The format follows
   (`PLCWRIGHT_RATE_LIMIT`, default 60/min) with HTTP 429 + `Retry-After`. (#4)
 
 ### Added
+- Structured Text language coverage: user `FUNCTION`s and `FUNCTION_BLOCK`s (instance state across scans,
+  `VAR_IN_OUT`, `VAR_TEMP`, nested instances, timers inside FBs), `ARRAY` (multi-dimensional, non-zero bounds,
+  initialisers with repeat counts, arrays of structs, run-time bounds checks), `TYPE` with `STRUCT`, enumerations
+  (qualified `Type#Value` literals, CASE on enums) and subranges, `STRING` and the string functions, `DATE` / `TOD` /
+  `DT` literals and arithmetic, `CASE` lists and ranges, `CONTINUE`, `RETAIN` with warm/cold restart, bit shifts and
+  rotations, and every `X_TO_Y` conversion. See `docs/st-support.md` for the support matrix.
+- The analyzer type-checks every POU as strictly as matiec does (no implicit INT/DINT mixing, REAL literals, literal
+  ranges, bitwise operators only on bit strings, FB outputs read-only, function rules, reserved names including
+  matiec's typed library overloads such as `ADD_INT`). It also flags code matiec accepts but cannot turn into
+  working C (array inputs to FUNCTIONs, `EXIT` outside a loop). Every message has a line and column.
+- Conformance suite (`tests/conformance/`): programs with scripted expectations that must pass in the simulator, be
+  analyzer-clean, compile with matiec and match matiec's generated C (built with gcc) variable for variable, scan for
+  scan. A negative suite checks that the analyzer and matiec reject the same programs. The shipped examples get the
+  same differential test with random inputs.
+- The safety linter handles the new constructs: writes through `=>` and `VAR_IN_OUT` count as output writes, and the
+  latch, seal-in, timer and loop rules run inside function blocks. `plcwright prove` explores ARRAY/STRUCT state.
+
+### Fixed
+- `REAL_TO_INT` and friends now round to nearest with ties to even, and clamp negative values to 0 for unsigned
+  targets, matching matiec's runtime (found by the differential test).
+
+### Added
 - `plcwright install-matiec` builds matiec into the per-user data folder; matiec is now also found on `PATH`, in
   OpenPLC v3 / Beremiz / Docker locations and the data folder, and `plcwright doctor` explains how to install it. (#7)
 - Property-based tests (hypothesis) for the HTTP API and the verification pipeline, browser tests (Playwright) with

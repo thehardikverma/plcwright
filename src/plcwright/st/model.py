@@ -103,6 +103,7 @@ class Model:
         except TypeErrorST as e:
             self.issue(e.line or td.line, e.col, "ST016", e.msg)
             t = Elem("INT")
+            t.invalid = True  # type: ignore[attr-defined]  # the analyzer treats it as unknown (no cascades)
         finally:
             self._resolving.pop()
         self.types[name] = t
@@ -136,7 +137,9 @@ class Model:
             return self._resolve(spec, hint)
         except TypeErrorST as e:
             self.issue(e.line or spec.line, e.col or spec.col, "ST016", e.msg)
-            return Elem("INT")
+            bad = Elem("INT")  # keeps the simulator running; the analyzer treats it as unknown
+            bad.invalid = True  # type: ignore[attr-defined]
+            return bad
 
     def _resolve(self, spec: A.TypeSpec, hint: str) -> Type:
         if isinstance(spec, A.NamedType):

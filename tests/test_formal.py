@@ -206,3 +206,46 @@ def test_abstract_timers_cover_concrete_behaviour():
     zero.IN = True
     zero.execute(0)
     assert zero.Q
+
+
+def test_array_and_struct_state_is_explored_by_value():
+    """ARRAY/STRUCT variables are mutable objects; the checker must snapshot and restore them by value."""
+    code = """TYPE Hist : STRUCT last : BOOL; count : INT; END_STRUCT; END_TYPE
+PROGRAM P
+VAR_INPUT START_PB : BOOL; E_STOP : BOOL; END_VAR
+VAR_OUTPUT MOTOR : BOOL; END_VAR
+VAR presses : ARRAY[1..3] OF BOOL; h : Hist; i : INT; END_VAR
+FOR i := 3 TO 2 BY -1 DO
+  presses[i] := presses[i - 1];
+END_FOR;
+presses[1] := START_PB;
+h.last := START_PB;
+IF START_PB AND h.count < 2 THEN h.count := h.count + 1; END_IF;
+(* runs only after three consecutive presses; the bug: E_STOP is ignored on the second press count *)
+MOTOR := presses[1] AND presses[2] AND presses[3] AND (NOT E_STOP OR h.count = 2);
+END_PROGRAM
+"""
+    res = prove(code, station="none", properties=["MOTOR -> NOT E_STOP"])
+    assert not res.ok
+    trace = res.results[0].counterexample
+    assert len(trace) == 3 and all(step.inputs["START_PB"] for step in trace)
+    fixed = code.replace("(NOT E_STOP OR h.count = 2)", "NOT E_STOP")
+    res = prove(fixed, station="none", properties=["MOTOR -> NOT E_STOP", "MOTOR -> START_PB"])
+    assert res.ok and res.complete
+
+
+def test_user_function_block_state_is_rejected_clearly():
+    code = """FUNCTION_BLOCK Latch
+VAR_INPUT s : BOOL; r : BOOL; END_VAR
+VAR_OUTPUT q : BOOL; END_VAR
+q := (s OR q) AND NOT r;
+END_FUNCTION_BLOCK
+PROGRAM P
+VAR_INPUT START_PB : BOOL; STOP_PB : BOOL; END_VAR
+VAR_OUTPUT MOTOR : BOOL; END_VAR
+VAR l : Latch; END_VAR
+l(s := START_PB, r := STOP_PB, q => MOTOR);
+END_PROGRAM
+"""
+    with pytest.raises(CheckerError, match="not supported yet"):
+        prove(code, station="none", properties=["MOTOR -> NOT STOP_PB"])

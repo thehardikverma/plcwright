@@ -303,6 +303,7 @@ class Program(POU):
     types: dict = field(default_factory=dict)  # NAME -> TypeDecl
     functions: dict = field(default_factory=dict)  # NAME -> POU (kind FUNCTION)
     function_blocks: dict = field(default_factory=dict)  # NAME -> POU (kind FUNCTION_BLOCK)
+    compat_notes: list = field(default_factory=list)  # (line, col, msg): simulated, but matiec rejects it
 
     def pous(self) -> list[POU]:
         """Every POU in the file: user FUNCTIONs, FUNCTION_BLOCKs, then the PROGRAM."""

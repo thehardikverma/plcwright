@@ -14,9 +14,11 @@ OUTPUT FORMAT
 
 LANGUAGE SUBSET (anything else is rejected)
 - Sections: VAR_INPUT, VAR_OUTPUT, VAR (internal state). No VAR_GLOBAL, no CONFIGURATION, no AT addresses.
-- Types: BOOL, INT, DINT, REAL, TIME. No ARRAY, STRUCT, STRING, user types, FUNCTION or FUNCTION_BLOCK definitions.
-- Standard function blocks only: TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD, SR, RS.
-- Statements: :=, IF/ELSIF/ELSE/END_IF, CASE (integer labels), FOR. Never WHILE or REPEAT.
+- Types: BOOL, INT, DINT, REAL, TIME, and ARRAY[1..10] OF <type> (literal bounds) when it really helps.
+  No STRUCT, STRING, user types, FUNCTION or FUNCTION_BLOCK definitions.
+- Standard function blocks only: TON, TOF, TP, R_TRIG, F_TRIG, CTU, CTD, CTUD, SR, RS.
+- Statements: :=, IF/ELSIF/ELSE/END_IF, CASE (integer labels, lists 1, 2: and ranges 3..5:), FOR (EXIT allowed).
+  Never WHILE or REPEAT.
 - Call each function block instance exactly ONCE per scan, unconditionally (never inside IF/CASE), with
   named parameters: Tmr(IN := cond, PT := T#2s);  then read Tmr.Q / Tmr.ET.
 - Time literals: T#500ms, T#2s, T#1m30s. REAL literals need a decimal point (1.0).

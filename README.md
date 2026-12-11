@@ -196,9 +196,10 @@ task ─► LLM (BYOK) or offline example ─► Structured Text
          └──── automatic repair loop ◄── problems ──► CLI / web UI / JSON
 ```
 
-The simulator is a deterministic Python interpreter for an IEC 61131-3 ST subset (see
-[docs/st-support.md](docs/st-support.md)) running on simulated time, so a 2 s timer really takes 2 s of plant time
-and results are reproducible. Architecture: [docs/architecture.md](docs/architecture.md).
+The simulator is a deterministic Python interpreter for IEC 61131-3 Structured Text - functions, function blocks,
+arrays, structs, enumerations, strings and dates (see [docs/st-support.md](docs/st-support.md)) - running on
+simulated time, so a 2 s timer really takes 2 s of plant time and results are reproducible. A conformance suite runs
+the same programs through matiec's generated C and checks both agree, scan by scan. Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Roadmap
 
@@ -211,8 +212,7 @@ The full, prioritised plan - with competitor comparison and a GitHub issue for e
 | **v0.4 - Connect & verify** | From simulated to provable and connected | **Formal verification** with replayable counterexamples, deploy to **OpenPLC Runtime**, Modbus / OPC UA plant server (hardware-in-the-loop), generated test suites, ladder view, CODESYS / TwinCAT / SCL dialects, functional-safety guidance |
 | **v1.0 - Virtual commissioning** | The original vision | ROS 2 + Gazebo factory cell, self-commissioning loop (agent writes PLC *and* robot code and fixes itself against the cell), VS Code extension, real hardware (ESP32, Raspberry Pi, SO-101) |
 
-In progress on their own tracks: generation accuracy, a broader Structured Text subset (user-defined function blocks,
-arrays) and the ROS 2 cell. Vote, comment or claim items in the
+In progress on their own tracks: generation accuracy and the ROS 2 cell. Vote, comment or claim items in the
 [issue tracker](https://github.com/thehardikverma/plcwright/issues) or start a
 [discussion](https://github.com/thehardikverma/plcwright/discussions); see [CONTRIBUTING.md](CONTRIBUTING.md).
 

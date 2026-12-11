@@ -28,6 +28,7 @@ from ..st import ast as A
 from ..st.interpreter import Interpreter, STRuntimeError
 from ..st.parser import INT_TYPES
 from ..st.stdlib import TIMER_TYPES, FunctionBlock
+from ..st.types import STArray, STStruct
 from .abstract import ABSTRACT_TIMERS, Oracle
 from .props import Evaluator, Property, PropertyError, check_names, names_in
 
@@ -175,6 +176,27 @@ def _env(values: dict) -> dict:
     return out
 
 
+def _freeze(x: Any) -> Any:
+    """Hashable copy of a variable value (ARRAY / STRUCT values are mutable objects)."""
+    if isinstance(x, STArray):
+        return ("ARRAY", tuple(_freeze(e) for e in x.data))
+    if isinstance(x, STStruct):
+        return ("STRUCT", tuple((k, _freeze(v)) for k, v in x.values.items()))
+    return x
+
+
+def _thaw_into(obj: STArray | STStruct, frozen: tuple) -> None:
+    """Write a value captured by :func:`_freeze` back into the live ARRAY / STRUCT object."""
+    items = list(enumerate(frozen[1])) if isinstance(obj, STArray) else list(frozen[1])
+    store = obj.data if isinstance(obj, STArray) else obj.values
+    for k, v in items:
+        cur = store[k]
+        if isinstance(cur, (STArray, STStruct)):
+            _thaw_into(cur, v)
+        else:
+            store[k] = v
+
+
 def _fb_items(fb: FunctionBlock) -> tuple:
     items = []
     for k, v in sorted(fb.__dict__.items()):
@@ -203,7 +225,7 @@ class _Machine:
 
     def key(self) -> tuple:
         v = self.interp.vars
-        return tuple(_fb_items(v[n]) if n in self.fb_names else v[n] for n in self.state_names)
+        return tuple(_fb_items(v[n]) if n in self.fb_names else _freeze(v[n]) for n in self.state_names)
 
     def restore(self, key: tuple) -> None:
         v = self.interp.vars
@@ -212,6 +234,8 @@ class _Machine:
                 fb = v[n]
                 for k, x in item:
                     setattr(fb, k, x)
+            elif isinstance(v[n], (STArray, STStruct)):
+                _thaw_into(v[n], item)
             else:
                 v[n] = item
 

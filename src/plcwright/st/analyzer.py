@@ -15,7 +15,7 @@ Codes:
   ST006 condition is not BOOL        ST017 write to a read-only member
   ST007 bad CASE selector            ST018 FUNCTION rule broken
   ST008 type mismatch                ST019 enumeration problem
-  ST009 write to a CONSTANT          ST020 matiec compatibility warning
+  ST009 write to a CONSTANT          ST020 matiec compatibility
   ST010 FB called inside expression  ST021 duplicate CASE label
   ST011 unknown function
 """
@@ -208,6 +208,8 @@ class Analyzer:
         for ri in self.model.issues:
             self.err(ri.line, ri.code, ri.message, ri.severity, ri.col)
         global_names = {**self.prog.types, **self.prog.functions, **self.prog.function_blocks}
+        for line, col, msg in getattr(self.prog, "compat_notes", ()):
+            self.err(line, "ST020", msg, col=col)
         for td in self.prog.types.values():
             self.check_type_decl(td)
         for pou in self.prog.pous():
@@ -335,7 +337,8 @@ class Analyzer:
 
     def check_pou(self, pou: A.POU, global_names: dict):
         self.pou = pou
-        self.scope = self.model.vars[pou.name]
+        # types that failed to resolve were already reported (ST016); treat them as unknown to avoid cascades
+        self.scope = {k: ANY if getattr(t, "invalid", False) else t for k, t in self.model.vars[pou.name].items()}
         self.decls = {}
         self.loop_vars, self.loop_depth, self.assigned = [], 0, set()
         kind = pou.kind

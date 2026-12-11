@@ -184,6 +184,7 @@ _TOKEN_RE = re.compile(
  |(?P<ENUMLIT>[A-Za-z_][A-Za-z0-9_]*\#[A-Za-z_][A-Za-z0-9_]*)
  |(?P<BASED>(?:2|8|16)\#[0-9A-Fa-f_]+)
  |(?P<REAL>[0-9][0-9_]*\.[0-9][0-9_]*(?:[eE][+-]?[0-9]+)?)
+ |(?P<EXPREAL>[0-9][0-9_]*[eE][+-]?[0-9]+)
  |(?P<INT>[0-9][0-9_]*)
  |(?P<STRING>'(?:\$.|[^'$\n])*')
  |(?P<WSTRING>"(?:\$.|[^"$\n])*")
@@ -219,8 +220,18 @@ def _number_from_typed(text: str):
     return ("INT", -v if neg else v)
 
 
-def tokenize(src: str) -> list[Token]:
+def tokenize(src: str, notes: list | None = None) -> list[Token]:
+    """Split ST source into tokens.
+
+    `notes` (if given) collects (line, col, message) for constructs that are
+    valid enough to simulate but that matiec rejects (`//` comments, `1E3`,
+    `REAL#1`); the analyzer reports them as errors."""
     tokens: list[Token] = []
+
+    def note(msg: str, ln: int, c: int) -> None:
+        if notes is not None:
+            notes.append((ln, c, msg))
+
     pos, line, line_start = 0, 1, 0
     n = len(src)
     while pos < n:
@@ -237,9 +248,19 @@ def tokenize(src: str) -> list[Token]:
         if kind == "NL":
             line += 1
             line_start = m.end()
-        elif kind in ("WS", "LINECOMMENT"):
+        elif kind == "WS":
             pass
+        elif kind == "LINECOMMENT":
+            note("// comments are not supported by matiec; write (* ... *) instead", line, col)
         elif kind == "BLOCKCOMMENT":
+            inner = text.find("(*", 2)
+            if inner >= 0:
+                before = text[:inner]
+                raise STLexError(
+                    "nested comment: matiec does not allow '(*' inside a comment",
+                    line + before.count("\n"),
+                    (inner - before.rfind("\n")) if "\n" in before else col + inner,
+                )
             nls = text.count("\n")
             if nls:
                 line += nls
@@ -262,6 +283,8 @@ def tokenize(src: str) -> list[Token]:
                 k, v = _number_from_typed(text)
             except ValueError:
                 raise STLexError(f"bad typed literal {text}", line, col) from None
+            if k == "REAL" and not re.search(r"[.eE]", text.split("#", 1)[1]):
+                note(f"matiec needs a decimal point in typed REAL literals: write {text}.0", line, col)
             tokens.append(Token(k if k != "BOOL" else "BOOLLIT", v, line, col, text))
         elif kind == "ENUMLIT":
             tname, val = text.split("#", 1)
@@ -270,6 +293,10 @@ def tokenize(src: str) -> list[Token]:
             base, digits = text.split("#", 1)
             tokens.append(Token("INT", int(digits.replace("_", ""), int(base)), line, col, text))
         elif kind == "REAL":
+            tokens.append(Token("REAL", float(text.replace("_", "")), line, col, text))
+        elif kind == "EXPREAL":
+            mant, _, exp = text.upper().partition("E")
+            note(f"matiec needs a decimal point in REAL literals: write {mant}.0E{exp}", line, col)
             tokens.append(Token("REAL", float(text.replace("_", "")), line, col, text))
         elif kind == "INT":
             tokens.append(Token("INT", int(text.replace("_", "")), line, col, text))

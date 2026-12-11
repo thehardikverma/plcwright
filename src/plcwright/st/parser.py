@@ -425,6 +425,11 @@ class Parser:
             self.error("use ':=' for assignment, not '='")
         if self.at_op("=>"):
             self.error("'=>' only binds outputs inside a call, e.g. T1(IN := x, Q => y)")
+        if self.at_op("(") and not target.whole:
+            self.error(
+                f"cannot call {A.format_expr(target.as_expr())}: matiec does not support arrays of function "
+                "blocks or FB instances inside a STRUCT; declare each instance as its own variable"
+            )
         self.expect_op(":=")
         value = self.parse_expr()
         self.semi()
@@ -754,11 +759,14 @@ def _target_from_expr(e: A.Expr) -> A.Target:
 
 
 def parse(src: str) -> A.Program:
+    notes: list = []
     try:
-        toks = tokenize(src)
+        toks = tokenize(src, notes)
     except STLexError as e:
         raise STSyntaxError(e.msg, e.line, e.col) from None
-    return Parser(toks).parse_file()
+    prog = Parser(toks).parse_file()
+    prog.compat_notes = notes
+    return prog
 
 
 def parse_expression(src: str) -> A.Expr:
