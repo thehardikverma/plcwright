@@ -58,17 +58,51 @@ TOOLS = [
             "properties": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "ST boolean invariants; '->' means implies; PREV/RISE/FALL/EVER/SINCE allowed, "
-                "e.g. 'E_STOP -> NOT MOTOR', 'MOTOR -> SINCE(START_PB, STOP_PB OR E_STOP)'",
+                "description": "ST boolean invariants; '->' means implies; PREV/RISE/FALL/EVER/SINCE and the timed "
+                "HELD(x, ms)/RESPONDS(trigger, response, ms[, abort]) allowed, e.g. 'E_STOP -> NOT MOTOR', "
+                "'MOTOR -> SINCE(START_PB, STOP_PB OR E_STOP)', 'RESPONDS(START_PB, MOTOR, 100, E_STOP)'",
             },
             "specs": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "plain-English properties, e.g. 'STAR_K and DELTA_K must never be on together'",
+                "description": "plain-English properties, e.g. 'STAR_K and DELTA_K must never be on together', "
+                "'after START_PB, MOTOR is on within 100 ms unless E_STOP', 'if LEVEL_HIGH for 2 s then ALARM'",
             },
             "reach": {"type": "array", "items": {"type": "string"}, "description": "goals to show reachable"},
         },
         ["code"],
+    ),
+    _tool(
+        "diff_programs",
+        "Equivalence check: prove that a changed program behaves exactly like the original for ALL input "
+        "sequences, or return the shortest input sequence where an output differs (with both programs' outputs).",
+        {
+            "old_code": _CODE,
+            "new_code": _CODE,
+            "ignore": {"type": "array", "items": {"type": "string"}, "description": "outputs allowed to change"},
+            "allow": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "conditions under which outputs may differ, e.g. 'E_STOP' or 'OLD.PAUSED'",
+            },
+            "exact": {"type": "boolean", "default": False, "description": "compare timing with a fixed scan"},
+        },
+        ["old_code", "new_code"],
+    ),
+    _tool(
+        "why_not",
+        "Why won't it run? Shortest input sequence that makes an output (or condition) TRUE, or a proof that "
+        "nothing can, with the conditions that block it and their line numbers.",
+        {
+            "code": _CODE,
+            "target": {"type": "string", "description": "output name or condition, e.g. 'PUMP'"},
+            "state": {
+                "type": "object",
+                "description": "internal variables at the start, e.g. {'HHLATCH': true} (online values)",
+            },
+            "fixed": {"type": "object", "description": "inputs held at one value, e.g. {'RESET_PB': false}"},
+        },
+        ["code", "target"],
     ),
     _tool(
         "chaos_test",
@@ -132,6 +166,31 @@ def _prove(args: dict) -> dict:
     ).to_dict()
 
 
+def _diff(args: dict) -> dict:
+    from .formal.equiv import diff_prove
+
+    return diff_prove(
+        args["old_code"],
+        args["new_code"],
+        ignore=args.get("ignore") or [],
+        allow=args.get("allow") or [],
+        mode="exact" if args.get("exact") else None,
+        time_limit_s=30.0,
+    ).to_dict()
+
+
+def _why(args: dict) -> dict:
+    from .formal.why import why_not
+
+    return why_not(
+        args["code"],
+        args["target"],
+        initial={str(k).upper(): v for k, v in (args.get("state") or {}).items()},
+        fixed={str(k).upper(): v for k, v in (args.get("fixed") or {}).items()},
+        time_limit_s=30.0,
+    ).to_dict()
+
+
 def _chaos(args: dict) -> dict:
     from .chaos import chaos
 
@@ -173,6 +232,8 @@ def _example(args: dict) -> dict:
 HANDLERS: dict[str, Callable[[dict], dict]] = {
     "check_program": _check,
     "prove_program": _prove,
+    "diff_programs": _diff,
+    "why_not": _why,
     "chaos_test": _chaos,
     "generate_program": _generate,
     "list_stations": _stations,
@@ -189,6 +250,19 @@ def _summary(name: str, data: dict) -> str:
             f"{len(data['properties']) - len(bad)}/{len(data['properties'])} properties hold ({mode}, "
             f"{data['states']} states)." + (f" VIOLATED: {', '.join(bad)}." if bad else "")
         )
+    if name == "diff_programs":
+        if data["verdict"] == "different":
+            first = data["differences"][0]
+            return (
+                f"Programs DIFFER on {', '.join(d['output'] for d in data['differences'])}; first after "
+                f"{first['scans']} scan(s): {first['output']} old={first['old']} new={first['new']}."
+            )
+        return f"Verdict: {data['verdict']} over {data['states']} paired states."
+    if name == "why_not":
+        if data["verdict"] == "reachable":
+            return f"{data['target']} can turn ON after {len(data['witness'])} scan(s)."
+        blockers = "; ".join(f"line {b['line']}: {b['condition']}" for b in data["blockers"][:3])
+        return f"{data['target']}: {data['verdict']}." + (f" Blocked by {blockers}." if blockers else "")
     if name == "chaos_test":
         errs = [f["message"] for f in data["findings"] if f["severity"] == "ERROR"]
         return f"Chaos safety score {data['score']}% over {data['runs']} faulty runs." + (

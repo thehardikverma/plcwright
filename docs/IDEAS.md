@@ -44,24 +44,24 @@ recommend building them in. The top ideas already have working prototypes on the
 ## 2. Ranked ideas
 
 Score = impact × uniqueness × feasibility for a small open-source team (each 1-5, max 125).
-**Status**: ✅ prototype on this branch, 🟡 partial, ⬜ not started.
+**Status**: ✅ built (round 1: #1, #2, #13; round 2: #3, #5, #8 timed specs, #14), 🟡 partial, ⬜ not started.
 
 | # | Idea | I | U | F | Score | Status |
 |---|------|---|---|---|------:|--------|
 | 1 | Chaos / fault-injection testing (`plcwright chaos`) | 5 | 5 | 5 | 125 | ✅ |
 | 2 | Zero-install formal safety proofs (`plcwright prove`) | 5 | 4 | 5 | 100 | ✅ |
-| 3 | Equivalence checking: prove an AI edit changed only what was asked | 5 | 5 | 4 | 100 | ⬜ |
+| 3 | Equivalence checking: prove an AI edit changed only what was asked (`plcwright diff-prove`) | 5 | 5 | 4 | 100 | ✅ |
 | 4 | Proof- and chaos-guided repair loop | 5 | 4 | 5 | 100 | ⬜ |
-| 5 | "Why won't it run?" troubleshooting by reachability queries | 5 | 5 | 4 | 100 | ⬜ |
+| 5 | "Why won't it run?" troubleshooting by reachability queries (`plcwright why`) | 5 | 5 | 4 | 100 | ✅ |
 | 6 | Self-hardening: auto-insert diagnostics for chaos findings, re-verify | 5 | 5 | 4 | 100 | ⬜ |
 | 7 | Natural-language what-if questions answered with proofs or witnesses | 5 | 5 | 4 | 100 | ⬜ |
-| 8 | Natural-language test specs, including timed ones | 5 | 4 | 4 | 80 | 🟡 |
+| 8 | Natural-language test specs, including timed ones | 5 | 4 | 4 | 80 | 🟡 (timed specs ✅, LLM fallback ⬜) |
 | 9 | Safety-case evidence report (requirement → property → proof) | 4 | 5 | 4 | 80 | ⬜ |
 | 10 | Time-travel "explain this scan" debugger | 4 | 4 | 4 | 64 | ⬜ |
 | 11 | Spec mining: suggest invariants from simulation traces | 4 | 4 | 4 | 64 | ⬜ |
 | 12 | Public safety benchmark and leaderboard for LLMs | 4 | 4 | 4 | 64 | ⬜ |
 | 13 | MCP server so any AI agent can use PLCwright (`plcwright mcp`) | 4 | 3 | 5 | 60 | ✅ |
-| 14 | Counterexample → permanent regression scenario export | 4 | 3 | 5 | 60 | ⬜ |
+| 14 | Counterexample → permanent regression scenario export (`--save-scenario`, `plcwright regress`) | 4 | 3 | 5 | 60 | ✅ |
 | 15 | Mutation testing of the scenario suite | 3 | 4 | 5 | 60 | ⬜ |
 | 16 | Best-of-N generation selected by proofs | 4 | 3 | 5 | 60 | ⬜ |
 | 17 | Legacy code archaeology (PLCopen XML / IL / ladder import) | 5 | 4 | 3 | 60 | ⬜ |
@@ -109,6 +109,8 @@ change only the pause. Run the model checker on the product of the old and new p
 inputs and report the first diverging output, optionally limited to "outputs other than X". This is a
 small extension of the checker (two machines, one state key) and directly answers the fear of letting an
 AI touch a running line. It also enables safe refactoring and vendor-dialect migration (idea 21).
+*Built in round 2:* `plcwright diff-prove OLD.st NEW.st [--ignore OUT] [--allow EXPR]`; a changed timer
+preset switches to exact timing automatically (see [lab/README.md](lab/README.md)).
 
 **4. Proof- and chaos-guided repair.** Feed counterexamples ("after START, BOX, STOP, then timer
 elapsed, MOTOR turned on") and chaos findings into the existing repair loop. Counterexamples are far
@@ -120,6 +122,8 @@ the pipeline.
 outputs, ask the checker for the shortest input sequence that makes `MOTOR` TRUE, or which input
 conditions currently block it (backward slicing on the IF conditions plus reachability). The answer is
 "press RESET first: the high-high latch is still set (line 42)", backed by a witness trace.
+*Built in round 2:* `plcwright why FILE TARGET [--state VAR=V] [--fix IN=V]` returns the shortest witness
+(with its real time) or a proof of impossibility plus the blocking conditions and their lines.
 
 **6. Self-hardening.** When chaos finds that a stuck sensor causes a hazard, let the LLM propose
 standard diagnostic logic (discrepancy timers, plausibility checks between redundant sensors, watchdogs
@@ -136,6 +140,9 @@ formal property so the user can check the translation.
 together"` is translated offline into a property and proved. Next: timed specs ("motor stops within
 100 ms of E-STOP", "the pump never runs longer than 30 s") compiled into simulation scenarios and
 bounded-response properties, plus an LLM fallback for sentences the patterns do not cover.
+*Built in round 2:* `HELD(x, ms)` and `RESPONDS(trigger, response, ms[, abort])` in the property language,
+English patterns such as "after START_PB, MOTOR is on within 100 ms unless E_STOP" and "if LEVEL_HIGH for
+2 s then ALARM", checked with exact timing. Still open: the LLM fallback (needs the accuracy track).
 
 **9. Safety-case evidence report.** A PDF/HTML report that traces each requirement sentence to its
 formal property, proof result, chaos results and scenario runs, with tool versions and hashes. Engineers
@@ -162,7 +169,8 @@ server environment and are never tool arguments.
 
 **14. Counterexample → regression scenario.** Every bug that `prove` or `chaos` finds becomes a
 permanent scenario file that the simulator runs on every change, which turns one-off findings into a
-growing test suite.
+growing test suite. *Built in round 2:* `--save-scenario DIR` on `prove`, `why`, `diff-prove` and `chaos`,
+replayed with `plcwright regress PROGRAM.st DIR` (PASS/FAIL per file, exit code 1 on failure).
 
 **15. Mutation testing.** Mutate the program (flip AND/OR, drop NOT, change presets) and check that the
 scenarios and properties catch each mutant. That measures whether the tests are strong enough, which
@@ -201,15 +209,17 @@ controllers); and fieldbus bridges for hardware-in-the-loop (owned by the ROS 2 
 
 ## 3. Recommended sequence
 
-1. **Now (this branch):** `prove`, `chaos`, `mcp`, offline English specs. Review and merge.
-2. **Next 2-3 weeks:**
-   - wire counterexamples and chaos findings into the repair loop (#4) with the accuracy track;
-   - export findings as regression scenarios (#14);
-   - equivalence checking (#3);
-   - timed NL specs (#8).
-3. **Then:** what-if questions and "why won't it run?" (#7, #5, both use the same reachability engine),
-   self-hardening (#6), the safety-case report (#9), and the explain-this-scan debugger in the web UI
-   (#10), which also needs the UI to show `prove`/`chaos` results.
+1. **Done (round 1, PR #26):** `prove`, `chaos`, `mcp`, offline English specs.
+2. **Done (round 2, this branch):** equivalence checking (#3), "why won't it run?" (#5), timed English
+   specs with exact timing (#8, without the LLM fallback), regression scenarios (#14).
+3. **Next:**
+   - wire counterexamples, `why` answers and chaos findings into the repair loop (#4) once the accuracy
+     track's pipeline work has merged;
+   - self-hardening (#6): chaos finding → LLM-proposed diagnostics → `chaos` again → `diff-prove` that
+     fault-free behaviour is unchanged (all building blocks now exist);
+   - the safety-case report (#9) from `prove` + `chaos` + `regress` results.
+4. **Then:** what-if questions in plain English (#7, a thin layer over `why`), and the explain-this-scan
+   debugger plus Prove/Chaos/Diff tabs in the web UI (#10) after the web hardening track.
 4. **Later:** the public benchmark (#12), legacy import (#17), trace-to-ST (#20), then video-to-PLC
    (#19) on top of it.
 
@@ -223,3 +233,14 @@ controllers); and fieldbus bridges for hardware-in-the-loop (owned by the ROS 2 
 - `chaos` uses the station plant models, so hazards are limited to what the plants model (tank
   overflow, star-delta short circuit, interlocks, E-STOP, unexpected start).
 - English specs use offline patterns; anything else needs the formal syntax until the LLM fallback lands.
+- Exact timing (timed specs, `diff-prove` on changed presets) uses one fixed scan time and lets inputs
+  change only on that grid; it is exact for that scan time, not for every scan time. Long delays at a
+  10 ms scan mean many states, so use `--scan-ms 100` for second-scale timers.
+- `diff-prove` in abstract mode links same-named timers (they elapse together), so "equivalent" means
+  "equivalent if each timer has the same preset in both versions, for any preset value"; renamed timers
+  are treated as unrelated. Programs must have the same input names to be compared meaningfully.
+- `why` blockers come from conditions on the assignments that feed the target (up to 5 variables deep),
+  evaluated after each scan; they explain most stuck latches and interlocks but are a heuristic, not a
+  minimal explanation.
+- Regression scenarios replay inputs on a regular scan grid; a reach scenario (`why`) also pins *when*
+  the target turns on, so a deliberate timing change makes it fail and it must be re-saved.

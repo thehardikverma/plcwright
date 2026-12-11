@@ -8,13 +8,23 @@ after **every** PLC scan. On top of plain ST it understands:
 * ``RISE(x)`` / ``FALL(x)``: ``x`` changed FALSE->TRUE / TRUE->FALSE in this scan;
 * ``EVER(x)``: ``x`` has been TRUE in at least one scan so far (this one included);
 * ``SINCE(a, b)``: ``a`` has been TRUE at some scan since ``b`` was last TRUE
-  (``a`` and ``b`` in the same scan count as ``a`` happening after ``b``).
+  (``a`` and ``b`` in the same scan count as ``a`` happening after ``b``);
+* ``HELD(x, ms)``: ``x`` has been TRUE continuously for at least ``ms`` milliseconds
+  (0 ms on the scan where it rises, exactly like a TON's elapsed time);
+* ``RESPONDS(trigger, response, ms[, abort])``: FALSE once ``trigger`` has risen and
+  ``response`` has not been TRUE for more than ``ms`` milliseconds since (``abort``
+  cancels a pending trigger). This is the bounded-response pattern "after A, B within T".
+
+The two timed functions need real time, so properties using them are checked with the
+exact (fixed scan time) semantics instead of the timing-free abstraction.
 
 Examples::
 
     E_STOP -> NOT MOTOR
     NOT (STAR_K AND DELTA_K)
     MOTOR -> SINCE(START_PB, E_STOP OR STOP_PB)
+    RESPONDS(START_PB AND NOT E_STOP, MOTOR, 100, E_STOP OR STOP_PB)
+    HELD(LEVEL_HIGH, T#2s) -> ALARM
 """
 
 from __future__ import annotations
@@ -29,8 +39,20 @@ from ..st.lexer import STLexError, tokenize
 from ..st.parser import Parser, STSyntaxError
 from ..st.stdlib import FunctionBlock
 
-HISTORY_FUNCS = ("EVER", "SINCE")
+HISTORY_FUNCS = ("EVER", "SINCE", "HELD", "RESPONDS")
+TIMED_FUNCS = ("HELD", "RESPONDS")
 TEMPORAL_FUNCS = ("PREV", "RISE", "FALL", *HISTORY_FUNCS)
+_ARITY = {"PREV": (1, 1), "RISE": (1, 1), "FALL": (1, 1), "EVER": (1, 1), "SINCE": (2, 2), "HELD": (2, 2)}
+_ARITY["RESPONDS"] = (3, 4)
+
+
+def monitor_init(call: A.Call) -> Any:
+    """Initial monitor value of a history function call (before the first scan)."""
+    if call.func == "HELD":
+        return -1
+    if call.func == "RESPONDS":
+        return (False, -1)
+    return False
 
 
 class PropertyError(ValueError):
@@ -44,7 +66,11 @@ class Property:
     expr: A.Expr
     origin: str = "user"  # "user", "station" or "spec"
     explanation: str = ""
-    monitors: list[A.Call] = field(default_factory=list)  # EVER/SINCE calls, in evaluation order
+    monitors: list[A.Call] = field(default_factory=list)  # history calls, in evaluation order
+
+    @property
+    def timed(self) -> bool:
+        return any(c.func in TIMED_FUNCS for c in self.monitors)
 
     def to_dict(self) -> dict:
         return {"name": self.name, "text": self.text, "origin": self.origin, "explanation": self.explanation}
@@ -90,9 +116,14 @@ def parse_property(text: str, name: str = "", origin: str = "user", explanation:
     prop.monitors = [e for e in A.walk_expr(expr) if isinstance(e, A.Call) and e.func in HISTORY_FUNCS]
     for call in A.walk_expr(expr):
         if isinstance(call, A.Call) and call.func in TEMPORAL_FUNCS:
-            want = 2 if call.func == "SINCE" else 1
-            if len(call.args) != want or call.named:
+            lo, hi = _ARITY[call.func]
+            if not lo <= len(call.args) <= hi or call.named:
+                want = str(lo) if lo == hi else f"{lo}-{hi}"
                 raise PropertyError(f"{call.func} takes {want} argument(s) in '{text}'")
+            if call.func in TIMED_FUNCS:
+                dur = call.args[1 if call.func == "HELD" else 2]
+                if not (isinstance(dur, A.Literal) and isinstance(dur.value, int) and dur.value >= 0):
+                    raise PropertyError(f"{call.func} needs a constant duration (ms or T#..) in '{text}'")
     return prop
 
 
@@ -138,8 +169,9 @@ class Evaluator:
     ``new_monitors``.
     """
 
-    def __init__(self, cur: dict, prev: dict, monitors: dict):
+    def __init__(self, cur: dict, prev: dict, monitors: dict, dt_ms: int = 10):
         self.cur, self.prev, self.monitors = cur, prev, monitors
+        self.dt = dt_ms
         self.new_monitors: dict = dict(monitors)
 
     def value(self, env: dict, e: A.Expr) -> Any:
@@ -184,6 +216,28 @@ class Evaluator:
                 v = a or (bool(self.monitors.get(id(e), False)) and not b)
                 self.new_monitors[id(e)] = v
                 return v
+            if f == "HELD":
+                limit = int(e.args[1].value)
+                age = int(self.monitors.get(id(e), -1))
+                if bool(self.eval(e.args[0], env)):
+                    age = 0 if age < 0 else min(age + self.dt, limit)
+                else:
+                    age = -1
+                self.new_monitors[id(e)] = age
+                return age >= limit
+            if f == "RESPONDS":
+                limit = int(e.args[2].value)
+                trig, resp = bool(self.eval(e.args[0], env)), bool(self.eval(e.args[1], env))
+                abort = bool(self.eval(e.args[3], env)) if len(e.args) > 3 else False
+                prev_trig, age = self.monitors.get(id(e), (False, -1))
+                if abort or resp:
+                    age = -1
+                elif age >= 0:
+                    age = min(age + self.dt, limit + self.dt)
+                elif trig and not prev_trig:
+                    age = 0
+                self.new_monitors[id(e)] = (trig, age)
+                return age <= limit
             raise PropertyError(f"function {f} is not supported in properties")
         raise PropertyError(f"cannot evaluate {type(e).__name__} in a property")
 
@@ -350,6 +404,79 @@ _PATTERNS: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
 ]
 
 
+_DUR = r"(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|min|mins|minutes?)"
+_BE = r"(?:is|are|must be|should be|shall be|turns|turn|goes|go|must turn|must go|becomes|must become)"
+
+
+def _ms(num: str, unit: str) -> int:
+    u = unit.lower()
+    mult = 1 if u.startswith("m") and not u.startswith("min") else 60_000 if u.startswith("min") else 1000
+    return round(float(num) * mult)
+
+
+def _state(sig: str, word: str | None) -> str:
+    """'X' or 'NOT X' depending on an on/off word (missing word = on)."""
+    if word and re.fullmatch(_OFF, word, re.I):
+        return f"NOT {sig}"
+    return sig
+
+
+_X = rf"{_SIG}(?: is| are)?(?: ({_ON}|{_OFF}))?"
+_TIMED: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
+    (  # after START_PB, MOTOR is on within 100 ms [unless E_STOP]
+        re.compile(
+            rf"^(?:after|when|whenever|once|if) {_X},? (?:then )?{_SIG} {_BE} ({_ON}|{_OFF}) within {_DUR}"
+            r"(?: unless (.+))?$",
+            re.I,
+        ),
+        lambda m: _responds(_state(m[1], m[2]), _state(m[3], m[4]), _ms(m[5], m[6]), _condition(m[7])),
+    ),
+    (  # if LEVEL_HIGH for 2 s then ALARM [within 500 ms]
+        re.compile(
+            rf"^(?:if|when|whenever) {_X} for (?:at least |more than |longer than )?{_DUR},? (?:then )?"
+            rf"{_SIG}(?: {_BE} ({_ON}|{_OFF}))?(?: within {_DUR})?$",
+            re.I,
+        ),
+        lambda m: (
+            _responds(f"HELD({_state(m[1], m[2])}, {_ms(m[3], m[4])})", _state(m[5], m[6]), _ms(m[7], m[8]), None)
+            if m[7]
+            else f"HELD({_state(m[1], m[2])}, {_ms(m[3], m[4])}) -> {_state(m[5], m[6])}"
+        ),
+    ),
+    (  # PUMP must never be on for more than 30 s / must not run longer than 30 s
+        re.compile(
+            rf"^{_SIG} (?:must|should|may) (?:never|not) (?:be ({_ON}|{_OFF})|run|stay ({_ON}|{_OFF})) "
+            rf"(?:for )?(?:more|longer) than {_DUR}$",
+            re.I,
+        ),
+        lambda m: f"NOT HELD({_state(m[1], m[2] or m[3])}, {_ms(m[4], m[5]) + 1})",
+    ),
+]
+
+
+def _condition(text: str | None) -> str | None:
+    """'E_STOP or STOP_PB is pressed' -> 'E_STOP OR STOP_PB' (signals joined by and/or/not)."""
+    if not text:
+        return None
+    words = re.sub(
+        rf"\b(?:is|are) ({_ON}|{_OFF})\b", lambda m: "" if re.fullmatch(_ON, m[1], re.I) else "= FALSE", text
+    )
+    out = []
+    for w in words.split():
+        u = w.upper()
+        if u in ("OR", "AND", "NOT", "=", "FALSE", "TRUE") or re.fullmatch(r"[A-Z_][A-Z0-9_.]*", u):
+            out.append(u)
+        else:
+            raise PropertyError(f"cannot read the 'unless' condition '{text}'")
+    return " ".join(out)
+
+
+def _responds(trigger: str, response: str, ms: int, unless: str | None) -> str:
+    if unless:
+        return f"RESPONDS(({trigger}) AND NOT ({unless}), {response}, {ms}, {unless})"
+    return f"RESPONDS({trigger}, {response}, {ms})"
+
+
 def property_from_english(sentence: str) -> Property:
     """Translate one plain-English safety requirement into a property (offline, rule-based).
 
@@ -360,7 +487,7 @@ def property_from_english(sentence: str) -> Property:
     s = re.sub(r"\b[Tt]he\s+", "", s)
     # "the motor MOTOR", "output PUMP": drop a descriptive word in front of an ALL-CAPS signal name
     s = re.sub(rf"\b(?:{_NOUNS})\s+(?=[A-Z][A-Z0-9_]+\b)", "", s)
-    for pattern, build in _PATTERNS:
+    for pattern, build in [*_TIMED, *_PATTERNS]:
         m = pattern.match(s)
         if m:
             text = build(m).upper()
@@ -368,5 +495,6 @@ def property_from_english(sentence: str) -> Property:
     raise PropertyError(
         f"could not understand “{sentence.strip()}”. Try a pattern like 'A and B must never be on together', "
         "'when E_STOP is pressed MOTOR must be off', 'MOTOR may only run after START_PB since E_STOP', "
+        "'after START_PB, MOTOR is on within 100 ms unless E_STOP', 'if LEVEL_HIGH for 2 s then ALARM', "
         "or write the property directly, e.g. 'E_STOP -> NOT MOTOR'."
     )

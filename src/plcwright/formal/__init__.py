@@ -35,8 +35,11 @@ def prove(
     use_station_properties: bool = True,
     domains: dict | None = None,
     fixed: dict | None = None,
+    initial: dict | None = None,
+    mode: str | None = None,
+    scan_ms: int = 10,
     max_states: int = 200_000,
-    max_depth: int = 60,
+    max_depth: int | None = None,
     time_limit_s: float = 60.0,
 ) -> CheckResult:
     """Parse `code` and model-check station-derived plus user properties.
@@ -74,6 +77,9 @@ def prove(
         reach=goals,
         domains=domains,
         fixed=fixed,
+        initial=initial,
+        mode=mode,
+        scan_ms=scan_ms,
         max_states=max_states,
         max_depth=max_depth,
         time_limit_s=time_limit_s,
