@@ -60,6 +60,22 @@ class Fault:
             return f"PLC power blip ({d} ms){at}"
         return self.kind  # pragma: no cover
 
+    @property
+    def spec(self) -> str:
+        """The fault as a spec string that :func:`parse_fault` reads back (``stuck:BOX_SENSOR=1@2000ms``)."""
+        out = self.kind + (f":{self.signal}" if self.signal else "")
+        if self.kind == "stuck":
+            out += "=1" if self.value else "=0"
+        elif self.kind in ("chatter", "delay", "jitter") and self.value is not None:
+            out += f"={int(self.value)}ms"
+        elif self.kind == "noise" and self.value is not None:
+            out += f"={float(self.value):g}"
+        if self.start_ms is not None:
+            out += f"@{self.start_ms}ms"
+            if self.end_ms is not None:
+                out += f"+{self.end_ms - self.start_ms}ms"
+        return out
+
     def to_dict(self) -> dict:
         return {
             "kind": self.kind,
@@ -68,6 +84,7 @@ class Fault:
             "start_ms": self.start_ms,
             "end_ms": self.end_ms,
             "label": self.label,
+            "spec": self.spec,
         }
 
     def resolved(self, duration_ms: int) -> Fault:
