@@ -351,6 +351,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     dr = sub.add_parser("doctor", help="show matiec and provider configuration")
     dr.set_defaults(func=cmd_doctor)
+
+    from .cli_lab import register as register_lab  # prove / chaos / mcp (ideas lab)
+
+    register_lab(sub)
     return p
 
 
