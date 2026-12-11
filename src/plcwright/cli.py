@@ -256,14 +256,25 @@ def cmd_stations(args) -> int:
 def cmd_serve(args) -> int:
     from .web.server import serve
 
-    serve(args.host, args.port, open_browser=args.open)
+    serve(
+        args.host,
+        args.port,
+        open_browser=args.open,
+        token=args.token,
+        no_auth=args.no_auth,
+        allow_local_providers=True if args.allow_local_providers else None,
+    )
     return 0
 
 
 def cmd_doctor(args) -> int:
+    from .compiler.matiec import install_hint
+
     print(f"{PROJECT_NAME} {__version__}  (Python {sys.version.split()[0]})")
     iec = find_iec2c()
     print(f"matiec iec2c : {iec if iec else 'not found (built-in checker will be used)'}")
+    if not iec:
+        print(f"  hint: {install_hint()}")
     cfg = config_from_env()
     print(f"provider     : {cfg.provider} {('model ' + cfg.model) if cfg.model else ''}")
     for p in PROVIDERS.values():
@@ -271,6 +282,20 @@ def cmd_doctor(args) -> int:
             print(f"  {p.key_env:22s}: {'set' if key_from_env(p) else 'not set'}   ({p.title})")
     print(f"  {'OLLAMA_HOST':22s}: {os.environ.get('OLLAMA_HOST') or 'not set (default http://localhost:11434)'}")
     print(f"  {'PLCWRIGHT_FALLBACK':22s}: {os.environ.get('PLCWRIGHT_FALLBACK') or 'not set'}")
+    return 0
+
+
+def cmd_install_matiec(args) -> int:
+    from .compiler.install import InstallError, install_matiec
+
+    try:
+        exe = install_matiec(Path(args.dest) if args.dest else None, ref=args.ref or "")
+    except InstallError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"ok: {exe}")
+    if find_iec2c() != exe:
+        print(f"PLCwright will not find it automatically; set MATIEC_PATH={exe}")
     return 0
 
 
@@ -347,10 +372,30 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8765)
     sv.add_argument("--open", action="store_true", help="open the browser")
+    sv.add_argument(
+        "--token",
+        help="access token for the API (default: PLCWRIGHT_TOKEN; generated automatically "
+        "when --host is not a loopback address)",
+    )
+    sv.add_argument(
+        "--no-auth",
+        action="store_true",
+        help="no access token even on a non-loopback address (only behind a reverse proxy that authenticates)",
+    )
+    sv.add_argument(
+        "--allow-local-providers",
+        action="store_true",
+        help="let Ollama / LM Studio use localhost when serving on a non-loopback address",
+    )
     sv.set_defaults(func=cmd_serve)
 
     dr = sub.add_parser("doctor", help="show matiec and provider configuration")
     dr.set_defaults(func=cmd_doctor)
+
+    im = sub.add_parser("install-matiec", help="build the matiec IEC 61131-3 compiler into your user data folder")
+    im.add_argument("--dest", help="build folder (default: <user data dir>/matiec)")
+    im.add_argument("--ref", help="git branch or tag of matiec to build")
+    im.set_defaults(func=cmd_install_matiec)
 
     from .cli_lab import register as register_lab  # prove / chaos / mcp (ideas lab)
 

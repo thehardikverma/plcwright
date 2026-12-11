@@ -48,7 +48,7 @@ def test_cli_misc(capsys, tmp_path):
 
 @pytest.fixture(scope="module")
 def server():
-    httpd = make_server("127.0.0.1", 0)
+    httpd = make_server("127.0.0.1", 0, rate_limit=0)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     yield httpd.server_port
@@ -98,7 +98,7 @@ def test_web_run_and_check(server):
 def test_web_security(server, capfd, net):
     import urllib.error
 
-    net.on("127.0.0.1:9", urllib.error.URLError(ConnectionRefusedError("refused")))
+    net.on("llm.example.test:9", urllib.error.URLError(ConnectionRefusedError("refused")))
     assert req(server, "GET", "/api/meta", headers={"Host": "evil.example"})[0] == 403
     c = http.client.HTTPConnection("127.0.0.1", server)
     c.request("POST", "/api/run", body="{}", headers={"Content-Type": "text/plain"})
@@ -117,7 +117,7 @@ def test_web_security(server, capfd, net):
                 "provider": "compatible",
                 "api_key": "sk-TOPSECRET-123",
                 "model": "m",
-                "base_url": "http://127.0.0.1:9/v1",
+                "base_url": "http://llm.example.test:9/v1",
             },
             "repairs": 0,
         },
