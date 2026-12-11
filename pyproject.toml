@@ -32,12 +32,16 @@ dependencies = []   # runtime uses only the Python standard library
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
 screenshots = ["playwright>=1.45"]
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5,<10"]
 
 [project.scripts]
 plcwright = "plcwright.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/thehardikverma/plcwright"
+Homepage = "https://thehardikverma.github.io/plcwright/"
+Documentation = "https://thehardikverma.github.io/plcwright/"
+Source = "https://github.com/thehardikverma/plcwright"
+Discussions = "https://github.com/thehardikverma/plcwright/discussions"
 Issues = "https://github.com/thehardikverma/plcwright/issues"
 Changelog = "https://github.com/thehardikverma/plcwright/blob/main/CHANGELOG.md"
 

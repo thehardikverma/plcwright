@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Documentation site (MkDocs Material) with getting started, concepts, reference, roadmap and releasing guide,
+  deployed to GitHub Pages by `.github/workflows/docs.yml`.
+- `docs/ROADMAP.md`: positioning against related projects and a prioritised plan with a GitHub issue per item.
+- PyPI release workflow using trusted publishing (`.github/workflows/release.yml`), packaging guard tests and a
+  `docs` extra.
+
+### Security
+- The web server no longer sends a server-side API key to a base URL chosen by the browser; the request is refused
+  instead.
+- Badly typed request fields (`repairs`, `station`) now return HTTP 400 instead of 500, an over-deeply nested program
+  returns 400 instead of crashing the handler, and client sockets time out after 60 s.
+
 ## [0.2.0] - 2026-12-11
 
 Bring-your-own-key, properly: 13 providers, streaming, retries, fallback and cost
