@@ -74,7 +74,7 @@ def test_web_static_and_meta(server):
     for p in ("/static/app.js", "/static/style.css", "/static/favicon.svg"):
         assert req(server, "GET", p)[0] == 200
     s, meta, _ = req(server, "GET", "/api/meta")
-    assert s == 200 and len(meta["stations"]) == 4 and any(p["id"] == "ollama" for p in meta["providers"])
+    assert s == 200 and len(meta["stations"]) == 5 and any(p["id"] == "ollama" for p in meta["providers"])
     assert {"openai", "anthropic", "azure", "lmstudio", "compatible"} <= {p["id"] for p in meta["providers"]}
     assert all(isinstance(p["env_key"], bool) for p in meta["providers"])
     assert "approximate" in meta["pricing_note"] and meta["version"] == "0.2.0"

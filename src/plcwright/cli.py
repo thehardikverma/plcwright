@@ -400,6 +400,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_lab import register as register_lab  # prove / chaos / mcp (ideas lab)
 
     register_lab(sub)
+
+    from .bridge.cli import add_io_parser
+
+    add_io_parser(sub)
     return p
 
 

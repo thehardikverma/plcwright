@@ -18,6 +18,17 @@ All notable changes to this project are documented here. The format follows
   (`PLCWRIGHT_RATE_LIMIT`, default 60/min) with HTTP 429 + `Retry-After`. (#4)
 
 ### Added
+- Station-agnostic I/O bridge (`plcwright.bridge`): a soft PLC that runs a program against the
+  built-in plant, any Modbus TCP device or a PLCwright virtual device. It has a stdlib Modbus
+  TCP client and server, a lockstep mode that keeps a two-process co-simulation bit-exact, and
+  an OpenPLC export with located I/O. New `plcwright io map|serve|run|openplc` commands. See
+  `docs/io-bridge.md`.
+- `pick_place` station: a conveyor with photo-eye and colour sensor, plus a 4-axis
+  pick-and-place arm behind a standard robot handshake. Adds the `pick_place_cell` example
+  and the `pick_cycle` / `estop_mid_cycle` scenarios.
+- Optional ROS 2 Jazzy + Gazebo Harmonic + MoveIt 2 cell (`integrations/ros2`). The PLC program
+  drives a simulated robot cell over Modbus TCP. CI builds it in a `ros:jazzy` container and
+  runs it headless.
 - `plcwright install-matiec` builds matiec into the per-user data folder; matiec is now also found on `PATH`, in
   OpenPLC v3 / Beremiz / Docker locations and the data folder, and `plcwright doctor` explains how to install it. (#7)
 - Property-based tests (hypothesis) for the HTTP API and the verification pipeline, browser tests (Playwright) with

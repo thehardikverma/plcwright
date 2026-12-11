@@ -1,0 +1,21 @@
+{
+  "name": "PLCwright 3D cell (ROS 2 Jazzy)",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "../../.."
+  },
+  "workspaceFolder": "/workspaces/plcwright",
+  "workspaceMount": "source=${localWorkspaceFolder}/../..,target=/workspaces/plcwright,type=bind",
+  "overrideCommand": true,
+  "runArgs": ["--net=host"],
+  "containerEnv": {
+    "ROS_DOMAIN_ID": "42",
+    "ROS_AUTOMATIC_DISCOVERY_RANGE": "LOCALHOST"
+  },
+  "postCreateCommand": "pip install --break-system-packages -e /workspaces/plcwright && echo 'source /opt/ros/jazzy/setup.bash' >> ~/.bashrc",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "charliermarsh.ruff", "ms-iot.vscode-ros", "redhat.vscode-xml"]
+    }
+  }
+}

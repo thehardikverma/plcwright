@@ -1,0 +1,10 @@
+# Operator panel / plant events, e.g.
+#   action: press  name: START_PB  value: "200"        (hold for 200 ms)
+#   action: set    name: E_STOP    value: "true"
+#   action: event  name: part      value: "red=true"
+string action
+string name
+string value
+---
+bool ok
+string message

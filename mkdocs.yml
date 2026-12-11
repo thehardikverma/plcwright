@@ -48,6 +48,7 @@ nav:
   - Reference:
       - Model providers (BYOK): llm-providers.md
       - Simulated stations: stations.md
+      - I/O bridge, Modbus and the 3D cell: io-bridge.md
       - Safety rules: safety-rules.md
       - Structured Text support: st-support.md
   - Project:
