@@ -5,12 +5,13 @@ from __future__ import annotations
 from ..st import ast as A
 from .base import Binding, Plant, Signal, Station
 from .conveyor import ConveyorStation
+from .pick_place import PickPlaceStation
 from .star_delta import StarDeltaStation
 from .tank import TankStation
 from .traffic import TrafficStation
 
 STATIONS: dict[str, Station] = {
-    s.id: s for s in (ConveyorStation(), TankStation(), TrafficStation(), StarDeltaStation())
+    s.id: s for s in (ConveyorStation(), TankStation(), TrafficStation(), StarDeltaStation(), PickPlaceStation())
 }
 
 

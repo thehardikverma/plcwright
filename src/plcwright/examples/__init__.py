@@ -84,6 +84,15 @@ EXAMPLES: list[Example] = [
         ("star", "delta", "wye", "contactor", "overload", "starter"),
     ),
     Example(
+        "pick_place_cell",
+        "Pick-and-place robot cell",
+        "pick_place",
+        "Robot cell: run the infeed conveyor after START. When a part reaches the end stop, command the robot "
+        "to pick it and place grey parts in bin A and red parts in bin B using the READY/START/DONE handshake. "
+        "Never move the conveyor while the robot is in the conveyor zone. STOP and emergency stop work at any time.",
+        ("robot", "arm", "pick", "place", "gripper", "bin", "cell", "handshake"),
+    ),
+    Example(
         "unsafe_conveyor",
         "Unsafe conveyor (linter demo)",
         "conveyor",

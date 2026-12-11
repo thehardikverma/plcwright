@@ -351,6 +351,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     dr = sub.add_parser("doctor", help="show matiec and provider configuration")
     dr.set_defaults(func=cmd_doctor)
+
+    from .bridge.cli import add_io_parser
+
+    add_io_parser(sub)
     return p
 
 
