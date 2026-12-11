@@ -62,6 +62,46 @@ jobs:
       - name: End-to-end offline run
         run: plcwright run "start the conveyor, pause 2 seconds for each box" --timeline
 
+  install-matiec:
+    name: plcwright install-matiec (pip-style install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y build-essential autoconf automake libtool bison flex
+      - name: Install the wheel (no source checkout on the search path)
+        run: |
+          pip install build && python -m build --wheel
+          python -m venv /tmp/venv && /tmp/venv/bin/pip install dist/*.whl
+      - name: Build matiec with the CLI and check it is found
+        working-directory: /tmp
+        env:
+          PLCWRIGHT_DATA_DIR: ${{ runner.temp }}/plcwright-data
+        run: |
+          /tmp/venv/bin/plcwright install-matiec
+          /tmp/venv/bin/plcwright doctor | tee doctor.txt
+          grep -q "plcwright-data/matiec/iec2c" doctor.txt
+          /tmp/venv/bin/plcwright run "start and stop a motor with an emergency stop" --json \
+            | python -c "import json,sys; d=json.load(sys.stdin); assert d['compile']['backend'] == 'matiec', d['compile']"
+
+  ui:
+    name: web UI (Playwright + axe-core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,screenshots]"
+      - run: python -m playwright install --with-deps chromium
+      - run: npm install --no-save --prefix "$RUNNER_TEMP/axe" axe-core@4
+      - name: Browser smoke, keyboard and accessibility tests
+        env:
+          AXE_JS: ${{ runner.temp }}/axe/node_modules/axe-core/axe.min.js
+        run: pytest tests/test_ui.py -v
+
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -71,5 +111,16 @@ jobs:
         run: |
           docker run -d --name plc -p 8765:8765 plcwright:ci
           for i in $(seq 1 30); do curl -fsS localhost:8765/healthz && break; sleep 1; done
-          curl -fsS localhost:8765/api/meta | python -c "import json,sys; d=json.load(sys.stdin); assert d['matiec'], d"
+          # 0.0.0.0 inside the container -> an access token is generated and printed
+          docker logs plc | tee logs.txt
+          token=$(sed -n 's/^Access token (generated for this run): //p' logs.txt)
+          test -n "$token"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8765/api/meta)" = 401
+          curl -fsS -H "Authorization: Bearer $token" localhost:8765/api/meta \
+            | python -c "import json,sys; d=json.load(sys.stdin); assert d['matiec'] and d['auth'], d"
           docker rm -f plc
+          # an explicit token from the environment
+          docker run -d --name plc2 -p 8766:8765 -e PLCWRIGHT_TOKEN=ci-token plcwright:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8766/healthz && break; sleep 1; done
+          curl -fsS -H "Authorization: Bearer ci-token" localhost:8766/api/meta > /dev/null
+          docker rm -f plc2

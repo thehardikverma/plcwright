@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -49,19 +50,74 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def find_iec2c() -> Path | None:
-    env = os.environ.get("MATIEC_PATH")
+def user_data_dir() -> Path:
+    """Per-user data folder (``PLCWRIGHT_DATA_DIR`` overrides it). ``plcwright install-matiec`` builds into
+    ``<data dir>/matiec``."""
+    env = os.environ.get("PLCWRIGHT_DATA_DIR")
+    if env:
+        return Path(env).expanduser()
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "plcwright"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "plcwright"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "plcwright"
+
+
+_EXE = ("iec2c", "iec2c.exe")
+# Where other tools put matiec: distro / manual installs, the Docker image, OpenPLC v3 and Beremiz.
+_COMMON_DIRS = (
+    "/usr/local/bin",
+    "/usr/bin",
+    "/opt/matiec",
+    "/usr/local/lib/matiec",
+    "/usr/lib/matiec",
+    "~/OpenPLC_v3/utils/matiec_src",
+    "/opt/OpenPLC_v3/utils/matiec_src",
+    "/usr/local/share/beremiz/matiec",
+    "/usr/share/beremiz/matiec",
+)
+
+
+def candidate_paths() -> list[Path]:
+    """Every place :func:`find_iec2c` looks, in order."""
     cands: list[Path] = []
+    env = os.environ.get("MATIEC_PATH")
     if env:
         p = Path(env).expanduser()
-        cands += [p, p / "iec2c", p / "iec2c.exe"]
-    root = _repo_root()
-    cands += [root / "tools" / "matiec" / "iec2c", root / "tools" / "matiec" / "iec2c.exe"]
-    for c in cands:
+        cands += [p, *(p / e for e in _EXE)]
+    dirs = [user_data_dir() / "matiec", _repo_root() / "tools" / "matiec"]
+    cands += [d / e for d in dirs for e in _EXE]
+    cands += [Path(w) for w in (shutil.which("iec2c"),) if w]
+    common = [Path(d).expanduser() for d in _COMMON_DIRS]
+    if sys.platform == "win32":
+        common += [Path(os.environ.get(v, "")) / "Beremiz" / "matiec" for v in ("ProgramFiles", "ProgramFiles(x86)")]
+    cands += [d / e for d in common for e in _EXE]
+    return cands
+
+
+def find_iec2c() -> Path | None:
+    for c in candidate_paths():
         if c.is_file() and os.access(c, os.X_OK):
             return c
-    w = shutil.which("iec2c")
-    return Path(w) if w else None
+    return None
+
+
+def install_hint() -> str:
+    """What to do when matiec is missing, for this platform."""
+    if sys.platform == "win32":
+        return (
+            "matiec is not found. On Windows: run `plcwright install-matiec` inside WSL, use the Docker image, "
+            "or set MATIEC_PATH to an existing iec2c.exe (e.g. from Beremiz)."
+        )
+    deps = (
+        "brew install autoconf automake libtool bison flex"
+        if sys.platform == "darwin"
+        else "sudo apt-get install -y git build-essential autoconf automake libtool bison flex"
+    )
+    return (
+        "matiec is not found. Install the build tools (" + deps + "), then run `plcwright install-matiec`. "
+        "Or set MATIEC_PATH to an existing iec2c, or use the Docker image."
+    )
 
 
 def _lib_dir(iec2c: Path) -> Path | None:

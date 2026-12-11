@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- Web server SSRF protection: provider URLs chosen by the browser may only reach public addresses. Loopback,
+  private, link-local / cloud-metadata, CGNAT, multicast and reserved addresses are refused at DNS-resolution time
+  (covers DNS rebinding and redirects). Ollama / LM Studio may use localhost when local providers are enabled
+  (default on a loopback bind, `--allow-local-providers` otherwise); operators can allow more with
+  `PLCWRIGHT_ALLOWED_UPSTREAMS`. (#5)
+- Optional access token for `/api/*` (`--token` / `PLCWRIGHT_TOKEN`), generated and printed automatically when the
+  server listens on a non-loopback address (`--no-auth` to opt out); the UI reads it from the start-up link or asks
+  for it. Concurrency cap (`PLCWRIGHT_MAX_CONCURRENT`, default 4) and per-client rate limit
+  (`PLCWRIGHT_RATE_LIMIT`, default 60/min) with HTTP 429 + `Retry-After`. (#4)
+
+### Added
+- `plcwright install-matiec` builds matiec into the per-user data folder; matiec is now also found on `PATH`, in
+  OpenPLC v3 / Beremiz / Docker locations and the data folder, and `plcwright doctor` explains how to install it. (#7)
+- Property-based tests (hypothesis) for the HTTP API and the verification pipeline, browser tests (Playwright) with
+  keyboard checks and axe-core accessibility rules in CI, and a CI job that installs matiec the pip-user way. (#9)
+
+### Changed
+- Web UI accessibility: skip link, visible focus styles, screen-reader announcements for streaming progress and
+  results, labelled regions and controls, pass/fail conveyed in text as well as colour, line links as buttons,
+  scenario buttons with `aria-pressed` and kept focus, no keyboard trap in the code editor (Esc then Tab), better
+  colour contrast, reduced-motion and forced-colours support. (#8)
+
 ### Added
 - Documentation site (MkDocs Material) with getting started, concepts, reference, roadmap and releasing guide,
   deployed to GitHub Pages by `.github/workflows/docs.yml`.

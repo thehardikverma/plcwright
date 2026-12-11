@@ -110,8 +110,12 @@ sign-up links and free-tier notes: [docs/llm-providers.md](docs/llm-providers.md
 
 Without matiec, PLCwright uses its own parser and type checker. matiec adds full IEC 61131-3 checking.
 
-- **Linux / macOS / WSL**: `bash scripts/build_matiec.sh` (needs `git build-essential autoconf automake libtool bison flex`).
-  It builds into `tools/matiec/`, which PLCwright finds automatically.
+- **Linux / macOS / WSL**: `plcwright install-matiec` (needs `git build-essential autoconf automake libtool bison flex`;
+  on macOS `brew install autoconf automake libtool bison flex`). It builds into your user data folder
+  (`~/.local/share/plcwright/matiec` on Linux), which PLCwright finds automatically. In a source checkout
+  `bash scripts/build_matiec.sh` does the same into `tools/matiec/`.
+- PLCwright also finds matiec on `PATH`, in `MATIEC_PATH`, and where OpenPLC v3, Beremiz or the Docker image put it.
+  `plcwright doctor` shows what was found and what to do if nothing was.
 - **Windows**: run the script inside [WSL](https://learn.microsoft.com/windows/wsl/install), use Docker (below), or point
   `MATIEC_PATH` at an existing `iec2c.exe` build. Everything else works natively on Windows.
 
@@ -123,7 +127,11 @@ docker run --rm -p 127.0.0.1:8765:8765 plcwright                       # offline
 docker run --rm -p 127.0.0.1:8765:8765 -e GEMINI_API_KEY=... plcwright # with a server-side key
 ```
 
-The image includes matiec. Open <http://localhost:8765>.
+The image includes matiec. Because the server listens on `0.0.0.0` inside the container, it prints an **access token**
+and a link with it (`http://localhost:8765/#token=...`) at start-up - open that link, or see `docker logs`. Pass
+`-e PLCWRIGHT_TOKEN=...` to choose your own. To use Ollama running on the host, add
+`-e OLLAMA_HOST=http://host.docker.internal:11434` (Linux: also `--add-host=host.docker.internal:host-gateway`).
+See [SECURITY.md](SECURITY.md) for the access token, rate limits and outbound-request rules.
 
 ## Screenshots
 

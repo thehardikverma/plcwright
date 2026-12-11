@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # PLCwright web UI with the matiec compiler built in.
 #   docker build -t plcwright .
-#   docker run --rm -p 8765:8765 plcwright                 # offline mode
+#   docker run --rm -p 8765:8765 plcwright                 # offline mode; prints an access token + link
 #   docker run --rm -p 8765:8765 -e GROQ_API_KEY=... plcwright
 
 FROM debian:bookworm-slim AS matiec

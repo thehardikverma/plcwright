@@ -32,7 +32,8 @@ PATH"*). PLCwright has no runtime dependencies.
     docker run --rm -p 127.0.0.1:8765:8765 plcwright
     ```
 
-    The image already contains matiec. Open <http://localhost:8765>.
+    The image already contains matiec. The server prints an access token and a link
+    (`http://localhost:8765/#token=...`) when it starts - open that link (or read it with `docker logs`).
 
 !!! note "PyPI"
     A `pip install plcwright` release is planned; see the [roadmap](ROADMAP.md) and [releasing](releasing.md).
@@ -88,12 +89,14 @@ plcwright check my_program.st --station tank --json
 
 Without matiec PLCwright uses its own parser and type checker. matiec adds full IEC 61131-3 checking.
 
-- **Linux / macOS / WSL**: `bash scripts/build_matiec.sh` (needs `git build-essential autoconf automake libtool bison flex`);
-  it builds into `tools/matiec/`, which PLCwright finds automatically.
+- **Linux / macOS / WSL**: `plcwright install-matiec` (needs `git build-essential autoconf automake libtool bison flex`;
+  macOS: `brew install autoconf automake libtool bison flex`). It builds into your user data folder, which PLCwright
+  finds automatically. In a source checkout `bash scripts/build_matiec.sh` builds into `tools/matiec/` instead.
 - **Windows**: run the script inside [WSL](https://learn.microsoft.com/windows/wsl/install), use Docker, or point
   `MATIEC_PATH` at an existing `iec2c.exe`.
 
-`plcwright doctor` reports which backend is active.
+PLCwright also looks on `PATH`, in `MATIEC_PATH` and in the folders OpenPLC v3, Beremiz and the Docker image use.
+`plcwright doctor` reports which backend is active and, if matiec is missing, the exact next step.
 
 ## Command overview
 
@@ -106,6 +109,7 @@ Without matiec PLCwright uses its own parser and type checker. matiec adds full 
 | `plcwright stations [--io <id>]` | List stations / print an I/O contract |
 | `plcwright models` / `test` | List provider models / test a connection |
 | `plcwright doctor` | Show compiler and provider setup |
+| `plcwright install-matiec` | Build the matiec compiler into your user data folder |
 
 Run any command with `--help` for all options.
 
@@ -121,6 +125,16 @@ Run any command with `--help` for all options.
 ??? question "My model's program fails with SAF or scenario errors"
     That is the point of the checks. Increase repairs (`--repairs 3`), try a stronger model, or add detail about
     stop/emergency behaviour to the task. See [Concepts](concepts.md#the-repair-loop).
+
+??? question "The page asks for an access token"
+    The server is listening on a non-loopback address (for example in Docker), so it protects its API with a token.
+    It was printed when the server started, together with a link that already contains it. See the
+    [security policy](security.md#running-the-web-ui-safely).
+
+??? question "'blocked request to ... (a private or loopback address)'"
+    The web server only contacts public addresses unless allowed (SSRF protection). Local Ollama / LM Studio work
+    out of the box when the server runs on `127.0.0.1`; elsewhere use `--allow-local-providers` or list the host in
+    `PLCWRIGHT_ALLOWED_UPSTREAMS`. Details in the [security policy](security.md#running-the-web-ui-safely).
 
 ??? question "The browser says 'host not allowed'"
     Requests whose `Host` header is not localhost or the bound host are rejected (DNS-rebinding protection). Add extra
