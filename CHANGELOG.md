@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Station-agnostic I/O bridge (`plcwright.bridge`): a soft PLC that runs a program against the
+  built-in plant, any Modbus TCP device or a PLCwright virtual device. It has a stdlib Modbus
+  TCP client and server, a lockstep mode that keeps a two-process co-simulation bit-exact, and
+  an OpenPLC export with located I/O. New `plcwright io map|serve|run|openplc` commands. See
+  `docs/io-bridge.md`.
+- `pick_place` station: a conveyor with photo-eye and colour sensor, plus a 4-axis
+  pick-and-place arm behind a standard robot handshake. Adds the `pick_place_cell` example
+  and the `pick_cycle` / `estop_mid_cycle` scenarios.
+- Optional ROS 2 Jazzy + Gazebo Harmonic + MoveIt 2 cell (`integrations/ros2`). The PLC program
+  drives a simulated robot cell over Modbus TCP. CI builds it in a `ros:jazzy` container and
+  runs it headless.
+
 ## [0.2.0] - 2026-12-11
 
 Bring-your-own-key, properly: 13 providers, streaming, retries, fallback and cost

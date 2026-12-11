@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<robot name="plcwright_cell_arm">
+  <group name="arm">
+    <chain base_link="base_link" tip_link="tool0"/>
+  </group>
+  <!-- = plcwright.cell.arm.HOME -->
+  <group_state name="home" group="arm">
+    <joint name="joint_1" value="0.0"/>
+    <joint name="joint_2" value="0.057816"/>
+    <joint name="joint_3" value="1.171371"/>
+    <joint name="joint_4" value="1.912406"/>
+  </group_state>
+  <end_effector name="suction_cup" parent_link="tool0" group="arm"/>
+  <disable_collisions link1="base_link" link2="link_1" reason="Adjacent"/>
+  <disable_collisions link1="link_1" link2="link_2" reason="Adjacent"/>
+  <disable_collisions link1="link_2" link2="link_3" reason="Adjacent"/>
+  <disable_collisions link1="link_3" link2="link_4" reason="Adjacent"/>
+  <disable_collisions link1="base_link" link2="link_2" reason="Never"/>
+</robot>

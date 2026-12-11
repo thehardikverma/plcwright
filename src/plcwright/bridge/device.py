@@ -15,7 +15,7 @@ from typing import Any
 from ..sim.core import Scenario, ScenarioResult
 from ..sim.player import ScenarioPlayer
 from ..st import parse
-from ..stations.base import Station
+from ..stations.base import Plant, Station
 from .iomap import IOMap
 from .modbus import ModbusServer, RegisterImage
 
@@ -52,12 +52,13 @@ class VirtualDevice:
         port: int = 5020,
         scan_ms: int = 10,
         lockstep: bool = False,
+        plant: Plant | None = None,
         **plant_init: Any,
     ):
         self.station = station
         self.iomap = iomap or IOMap.for_station(station)
         self.iomap.validate()
-        self.player = ScenarioPlayer(station, scenario, scan_ms=scan_ms, **plant_init)
+        self.player = ScenarioPlayer(station, scenario, plant=plant, scan_ms=scan_ms, **plant_init)
         self.image = RegisterImage.for_map(self.iomap)
         self.image.on_write = self._on_write
         self.lockstep = lockstep
@@ -75,6 +76,11 @@ class VirtualDevice:
     @property
     def port(self) -> int:
         return self.server.port
+
+    @property
+    def plc_connected(self) -> bool:
+        """True once a PLC has written the output image at least once."""
+        return bool(self._driven)
 
     # -- image <-> plant ---------------------------------------------------------------
     def _publish_inputs(self) -> None:
@@ -114,9 +120,11 @@ class VirtualDevice:
                 self.tick()
 
     # -- lifecycle ------------------------------------------------------------------
-    def start(self) -> VirtualDevice:
+    def start(self, clock: bool = True) -> VirtualDevice:
+        """Start serving. ``clock=False`` leaves the ticking to the caller (e.g. a ROS 2 timer on sim
+        time) instead of the internal wall-clock thread."""
         self.server.start()
-        if not self.lockstep:
+        if clock and not self.lockstep:
             self._thread = threading.Thread(target=self._run, name="virtual-device", daemon=True)
             self._thread.start()
         return self

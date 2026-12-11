@@ -1,0 +1,126 @@
+name: ROS 2 cell
+
+# Builds the optional ROS 2 / Gazebo / MoveIt integration (integrations/ros2) in a ros:jazzy
+# container and runs the 3D pick-and-place cell headless: the PLCwright program is executed by
+# the soft PLC and talks to the cell over Modbus TCP; each job must finish its scenario with PASS.
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "integrations/ros2/**", ".github/workflows/ros2.yml", "pyproject.toml"]
+  pull_request:
+    paths: ["src/**", "integrations/ros2/**", ".github/workflows/ros2.yml", "pyproject.toml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ros2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cell:
+    name: cell (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ros:jazzy-ros-base
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: kinematic
+            args: sim:=none scenario:=pick_cycle
+            test: true
+          - name: ros2_control mock
+            args: sim:=mock motion:=trajectory scenario:=pick_cycle
+          - name: moveit mock
+            args: sim:=mock motion:=moveit scenario:=pick_cycle
+          - name: gazebo ros2_control
+            args: sim:=gazebo motion:=trajectory scenario:=pick_cycle
+          - name: gazebo moveit
+            args: sim:=gazebo motion:=moveit scenario:=pick_cycle
+            plot: true
+          - name: gazebo estop
+            args: sim:=gazebo motion:=trajectory scenario:=estop_mid_cycle
+    env:
+      ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+      GZ_IP: 127.0.0.1
+      PYTHONUNBUFFERED: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies (rosdep)
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths integrations/ros2/src --ignore-src -y --rosdistro jazzy
+          apt-get install -y --no-install-recommends python3-pip python3-matplotlib
+      - name: Install the plcwright core
+        run: pip install --break-system-packages -e .
+      - name: colcon build
+        working-directory: integrations/ros2
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_cohesion+
+      - name: colcon test
+        if: matrix.test
+        working-directory: integrations/ros2
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          colcon test --event-handlers console_cohesion+
+          colcon test-result --verbose
+      - name: Headless cell run
+        working-directory: integrations/ros2
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          scripts/smoke.sh "$GITHUB_WORKSPACE/results" ${{ matrix.args }}
+      - name: Plot the run
+        if: always() && matrix.plot
+        working-directory: integrations/ros2
+        run: python3 scripts/plot_run.py "$GITHUB_WORKSPACE/results" -o "$GITHUB_WORKSPACE/results/run.png"
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cell-${{ strategy.job-index }}
+          path: results/
+          if-no-files-found: warn
+
+  modbus-openplc:
+    name: Modbus bridge + OpenPLC export (matiec)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache matiec build
+        uses: actions/cache@v6
+        with:
+          path: tools/matiec
+          key: matiec-${{ runner.os }}-v1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential autoconf automake libtool bison flex
+      - run: bash scripts/build_matiec.sh
+      - run: pip install -e ".[dev]" pymodbus
+      - name: Bridge + cell tests against matiec and pymodbus
+        run: MATIEC_PATH="$PWD/tools/matiec/iec2c" pytest tests/test_bridge.py tests/test_pick_place.py -v
+      - name: Two-process co-simulation over Modbus TCP (lockstep, bit-exact)
+        run: |
+          plcwright io serve pick_place --scenario pick_cycle --lockstep --port 5020 --result /tmp/cell.json -q &
+          sleep 1
+          plcwright io run src/plcwright/examples/pick_place_cell.st --station pick_place \
+            --modbus 127.0.0.1:5020 --lockstep --duration 40
+          wait
+          python -c "import json; r=json.load(open('/tmp/cell.json')); print(r['title'], r['passed']); assert r['passed']"
+      - name: Export for OpenPLC and compile with matiec
+        run: |
+          plcwright io openplc src/plcwright/examples/pick_place_cell.st --station pick_place -o openplc.st
+          mkdir -p /tmp/openplc && cd /tmp/openplc
+          "$GITHUB_WORKSPACE/tools/matiec/iec2c" -I "$GITHUB_WORKSPACE/tools/matiec/lib" "$GITHUB_WORKSPACE/openplc.st"
+          ls /tmp/openplc

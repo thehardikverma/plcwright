@@ -7,10 +7,11 @@ cell model backs the 3D digital twin in ``integrations/ros2`` (Gazebo + ros2_con
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ..cell.arm import LAYOUT, POSES, Layout
+from ..cell.arm import LAYOUT, POSES, ArmDriver, Layout
 from ..cell.robot import RobotController
 from ..sim.core import PlantEvent, Press, Scenario, Set, Trace, all_off_within, fmt_t, stays
 from ..st import ast as A
@@ -18,6 +19,8 @@ from .base import ESTOP, OUT, RESET, SENSOR, START, STOP, Binding, Plant, Statio
 from .common import ONE_SCAN, SCAN, custom, has, standard_suite
 
 BELT_SPEED = 0.25  # m/s
+STOP_WINDOW_MS = 250  # stopping time allowed after E-STOP before the arm must be still (stop category 0)
+STOP_TOLERANCE_RAD = 0.005
 
 
 @dataclass
@@ -30,8 +33,11 @@ class Part:
 class PickPlacePlant(Plant):
     """Conveyor with an accumulating end stop, and the robot controller with an ideal arm."""
 
-    def __init__(self, layout: Layout = LAYOUT):
+    def __init__(self, layout: Layout = LAYOUT, driver_factory: Callable[[], ArmDriver] | None = None):
+        """``driver_factory`` builds the arm driver on every reset (default: the ideal kinematic arm).
+        The ROS 2 digital twin passes one that drives ros2_control / MoveIt instead."""
         self.layout = layout
+        self.driver_factory = driver_factory
         self.reset()
 
     def reset(self, **kwargs: Any) -> None:
@@ -45,7 +51,8 @@ class PickPlacePlant(Plant):
         self.zone_violations = 0  # scans where the belt moved while the arm was in the pick zone
         self.first_violation_ms: int | None = None
         self.t_ms = 0
-        self.robot = RobotController(on_grip=self._grip, on_release=self._release)
+        driver = self.driver_factory() if self.driver_factory else None
+        self.robot = RobotController(driver, on_grip=self._grip, on_release=self._release)
 
     # -- plant events ----------------------------------------------------------------
     def event(self, name: str, **kw: Any) -> str:
@@ -244,7 +251,7 @@ def _pick_cycle(binding: Binding) -> Scenario:
     events: list = [Press(300, "START_PB")]
     events += [PlantEvent(500 + i * 4000, "part", {"red": red}) for i, red in enumerate(KINDS)]
     red = {i + 1 for i, k in enumerate(KINDS) if k}
-    total = 500 + len(KINDS) * 4000 + 9000
+    total = 500 + len(KINDS) * 4000 + 20000  # room for slower motion stacks (MoveIt + Gazebo: ~6.5 s per job)
     checks = [
         custom("every grey part in bin A, every red part in bin B", lambda tr: _sorted_ok(tr, len(KINDS), red)),
         custom("conveyor never moves while the arm is in the pick zone", _no_zone_violation),
@@ -284,14 +291,19 @@ def _estop_mid_cycle(binding: Binding) -> Scenario:
     total = 17000
 
     def frozen(tr: Trace) -> tuple[bool, str]:
-        i0 = tr.index_at(t_e + ONE_SCAN)
+        # A category-0 stop: after a short stopping window the arm must not move any more. The ideal
+        # kinematic arm stops instantly; a simulated or real arm needs a few tens of milliseconds.
+        i0 = tr.index_at(t_e + STOP_WINDOW_MS)
         i1 = tr.index_at(t_rel)
         if i0 < 0 or i1 <= i0:
             return False, "no trace"
         j = [tr.plant[i]["joints"] for i in range(i0, i1 + 1)]
         moved = max(max(abs(a - b) for a, b in zip(q, j[0])) for q in j)
         busy_at_e = tr.plant[tr.index_at(t_e)]["robot"]
-        return moved < 1e-6, f"robot was {busy_at_e} at the E-STOP; moved {moved:.4f} rad while E-STOP was active"
+        return (
+            moved < STOP_TOLERANCE_RAD,
+            f"robot was {busy_at_e} at the E-STOP; moved {moved:.4f} rad while E-STOP was active",
+        )
 
     def recovers(tr: Trace) -> tuple[bool, str]:
         p = tr.last_plant()
