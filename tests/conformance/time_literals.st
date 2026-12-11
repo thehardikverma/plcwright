@@ -1,0 +1,39 @@
+(* Conformance: TIME, DATE, TIME_OF_DAY and DATE_AND_TIME literals and arithmetic.
+   scan
+   expect LONG = 3723004
+   expect SHORT = 1500
+   expect NEG = -250
+   expect SUM = 2500
+   expect SCALED = 3000
+   expect HALF = 750
+   expect LONGER = TRUE
+   expect DAY = 1735689600000
+   expect CLOCK = 45296000
+   expect STAMP = 1735735896000
+   expect SPLIT_DAY = 1735689600000
+   expect SPLIT_TOD = 47296000
+   expect LATER = 1735735896500
+   expect GAP = 3600000
+*)
+PROGRAM Main
+  VAR_OUTPUT
+    LONG : TIME; SHORT : TIME; NEG : TIME; SUM : TIME; SCALED : TIME; HALF : TIME;
+    LONGER : BOOL;
+    DAY : DATE; CLOCK : TOD; STAMP : DT;
+    SPLIT_DAY : DATE; SPLIT_TOD : TIME_OF_DAY; LATER : DT; GAP : TIME;
+  END_VAR
+  LONG := T#1h2m3s4ms;
+  SHORT := TIME#1.5s;
+  NEG := T#-250ms;
+  SUM := T#1s + T#1500ms;
+  SCALED := T#1s * 3;
+  HALF := SHORT / 2;
+  LONGER := LONG > SHORT;
+  DAY := D#2025-01-01;
+  CLOCK := TOD#12:34:56;
+  STAMP := DT#2025-01-01-12:51:36;
+  SPLIT_DAY := DT_TO_DATE(STAMP);
+  SPLIT_TOD := DT_TO_TOD(STAMP) + T#1000s;
+  LATER := STAMP + T#500ms;
+  GAP := TOD#13:00:00 - TOD#12:00:00;
+END_PROGRAM

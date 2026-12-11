@@ -51,14 +51,50 @@ RULES = {
 }
 
 
+STD_FB_TYPES = (*TIMER_TYPES, "CTU", "CTD", "CTUD", "R_TRIG", "F_TRIG", "SR", "RS")
+
+
+def _in_out_params(prog: A.Program, pou_name: str | None) -> set[str]:
+    """VAR_IN_OUT parameter names of a user FUNCTION / FUNCTION_BLOCK type (empty for anything else)."""
+    if not pou_name:
+        return set()
+    pou = prog.functions.get(pou_name) or prog.function_blocks.get(pou_name)
+    return {d.name for d in pou.decls if d.section == "VAR_IN_OUT"} if pou else set()
+
+
+def _writes(prog: A.Program, pou: A.POU):
+    """Yield (target, stmt, parents, value) for every write in a POU body.
+
+    Covers assignments, `=>` output bindings of FB and function calls, variables
+    passed to VAR_IN_OUT parameters (the callee can change them) and FOR
+    variables. `value` is the assigned expression for plain assignments, else None."""
+    decls = {d.name: d for d in pou.decls}
+    for s, _, parents in A.walk_stmts(pou.body):
+        if isinstance(s, A.Assign):
+            yield s.target, s, parents, s.value
+        elif isinstance(s, A.For):
+            yield A.Target(s.var), s, parents, None
+        if isinstance(s, A.FBCall):
+            for t in s.outputs.values():
+                yield t, s, parents, None
+            d = decls.get(s.instance)
+            callee = d.type_name if d else s.instance  # a FUNCTION called as a statement
+            for k, v in s.inputs.items():
+                if k in _in_out_params(prog, callee) and A.root_name(v):
+                    yield A.Target(A.root_name(v) or ""), s, parents, None
+        for e in A.stmt_exprs(s):
+            for x in A.walk_expr(e):
+                if isinstance(x, A.Call):
+                    for t in x.outputs.values():
+                        yield t, s, parents, None
+                    params = _in_out_params(prog, x.func)
+                    for k, v in x.named.items():
+                        if k in params and A.root_name(v):
+                            yield A.Target(A.root_name(v) or ""), s, parents, None
+
+
 def _assign_lines(prog: A.Program, name: str) -> list[int]:
-    lines = []
-    for s, _, _ in A.walk_stmts(prog.body):
-        if (isinstance(s, A.Assign) and s.target.name == name and s.target.member is None) or (
-            isinstance(s, A.FBCall) and any(t.name == name for t in s.outputs.values())
-        ):
-            lines.append(s.line)
-    return lines
+    return sorted({s.line for t, s, _, _ in _writes(prog, prog) if t.name == name and t.whole})
 
 
 def _names_in(e) -> set:
@@ -126,9 +162,16 @@ class Linter:
                 [e.line] if e.line else [],
                 "Check divisions, loop bounds and that every variable you read is declared.",
             )
-        names = {d.name: d.display for d in self.prog.decls if d.display and d.display != d.name}
+        names: dict[str, str] = {}
+        for pou in reversed(self.prog.pous()):  # PROGRAM names win over same-named FB locals
+            if pou.display and pou.display != pou.name:
+                names.setdefault(pou.name, pou.display)
+            for d in pou.decls:
+                if d.display and d.display != d.name:
+                    names.setdefault(d.name, d.display)
         if names:
-            pat = re.compile(r"\b(" + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)) + r")\b")
+            alts = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+            pat = re.compile(r"(?<![#\w])(" + alts + r")\b")
             for f in self.findings:
                 f.message = pat.sub(lambda m: names[m.group(1)], f.message)
                 f.hint = pat.sub(lambda m: names[m.group(1)], f.hint)
@@ -167,13 +210,14 @@ class Linter:
             )
 
     def check_input_writes(self):
-        for s, _, _ in A.walk_stmts(self.prog.body):
-            if isinstance(s, A.Assign) and s.target.name in self.inputs:
+        seen = set()
+        for t, s, _, _ in _writes(self.prog, self.prog):
+            if t.name in self.inputs and (t.name, s.line) not in seen:
+                seen.add((t.name, s.line))
                 self.add(
                     "SAF009",
                     "ERROR",
-                    f"assignment to input {s.target.name}: inputs come from field devices "
-                    "and are overwritten every scan",
+                    f"program writes to input {t.key}: inputs come from field devices and are overwritten every scan",
                     [s.line],
                     "Copy it into an internal VAR instead.",
                 )
@@ -208,11 +252,11 @@ class Linter:
 
     def check_multi_write(self):
         writes: dict[str, list] = {}
-        for s, _, parents in A.walk_stmts(self.prog.body):
-            if isinstance(s, A.Assign) and s.target.member is None and s.target.name in self.outputs:
-                writes.setdefault(s.target.name, []).append((s, parents))
+        for t, s, parents, _ in _writes(self.prog, self.prog):
+            if t.whole and t.name in self.outputs:
+                writes.setdefault(t.name, []).append((s, parents))
         for name, ws in writes.items():
-            relevant = [(s, p) for s, p in ws if not self._is_override(s, p)]
+            relevant = [(s, p) for s, p in ws if not (isinstance(s, A.Assign) and self._is_override(s, p))]
             if len(relevant) <= 1:
                 continue
             # Writes in different branches of ONE IF/CASE are mutually exclusive -> fine
@@ -221,7 +265,10 @@ class Linter:
             exclusive = len(containers) == 1 and None not in containers and len(set(branches)) == len(branches)
             if exclusive:
                 continue
-            values = {repr(s.value.value) if isinstance(s.value, A.Literal) else "expr" for s, _ in relevant}
+            values = {
+                repr(s.value.value) if isinstance(s, A.Assign) and isinstance(s.value, A.Literal) else "expr"
+                for s, _ in relevant
+            }
             conflicting = len(values) > 1 or "expr" in values
             self.add(
                 "SAF003",
@@ -232,109 +279,141 @@ class Linter:
                 "Compute internal BOOL flags, then assign each output exactly once at the end of the program.",
             )
 
+    def _logic_pous(self) -> list[A.POU]:
+        """The PROGRAM plus every FUNCTION_BLOCK: the bodies that keep state between scans."""
+        return [self.prog, *self.prog.function_blocks.values()]
+
+    @staticmethod
+    def _where(pou: A.POU) -> str:
+        return "" if pou.kind == "PROGRAM" else f" (in FUNCTION_BLOCK {pou.name})"
+
     def check_latches(self):
-        sets: dict[str, list] = {}
-        resets: dict[str, list] = {}
-        others: dict[str, list] = {}
-        for s, _, _ in A.walk_stmts(self.prog.body):
-            if isinstance(s, A.Assign) and s.target.member is None:
-                n = s.target.name
-                d = self.decls.get(n)
-                if not d or d.type_name != "BOOL" or d.section == "VAR_INPUT":
+        for pou in self._logic_pous():
+            decls = {d.name: d for d in pou.decls}
+            sets: dict[str, list] = {}
+            cleared: set[str] = set()
+            for t, s, _, value in _writes(self.prog, pou):
+                d = decls.get(t.name)
+                if not t.whole or not d or d.type_name != "BOOL" or d.section in ("VAR_INPUT", "VAR_TEMP"):
                     continue
-                if isinstance(s.value, A.Literal):
-                    (sets if s.value.value else resets).setdefault(n, []).append(s.line)
-                else:
-                    others.setdefault(n, []).append(s.line)
-        for n, lines in sets.items():
-            if n not in resets and n not in others:
-                self.add(
-                    "SAF004",
-                    "ERROR",
-                    f"{n} is set TRUE but never reset, so once on it stays on until power-off",
-                    lines,
-                    f"Add a reset path, e.g. `IF {self.estop_var or 'E_STOP'} OR STOP_PB THEN {n} := FALSE; END_IF;`",
-                )
+                if isinstance(value, A.Literal) and value.value is True:
+                    sets.setdefault(t.name, []).append(s.line)
+                else:  # FALSE, an expression, an `=>` binding or VAR_IN_OUT: something can clear it
+                    cleared.add(t.name)
+            for n, lines in sets.items():
+                if n not in cleared:
+                    self.add(
+                        "SAF004",
+                        "ERROR",
+                        f"{n}{self._where(pou)} is set TRUE but never reset, so once on it stays on until power-off",
+                        lines,
+                        f"Add a reset path, e.g. `IF {self.estop_var or 'E_STOP'} OR STOP_PB THEN "
+                        f"{n} := FALSE; END_IF;`",
+                    )
 
     def check_seal_in(self):
-        for s, _, _ in A.walk_stmts(self.prog.body):
-            if not (isinstance(s, A.Assign) and s.target.member is None):
-                continue
-            n = s.target.name
-            if not _seals(s.value, n):
-                continue
-            # Self-holding: X := (... OR X) ...  -> needs an AND NOT <something> outside the OR
-            if not _has_and_not(s.value, n):
-                self.add(
-                    "SAF005",
-                    "ERROR",
-                    f"{n} holds itself ON (seal-in) but nothing can break the circuit",
-                    [s.line],
-                    f"Use `{n} := (START_PB OR {n}) AND NOT STOP_PB AND NOT E_STOP;`",
-                )
+        for pou in self._logic_pous():
+            for s, _, _ in A.walk_stmts(pou.body):
+                if not (isinstance(s, A.Assign) and s.target.whole):
+                    continue
+                n = s.target.name
+                if not _seals(s.value, n):
+                    continue
+                # Self-holding: X := (... OR X) ...  -> needs an AND NOT <something> outside the OR
+                if not _has_and_not(s.value, n):
+                    self.add(
+                        "SAF005",
+                        "ERROR",
+                        f"{n}{self._where(pou)} holds itself ON (seal-in) but nothing can break the circuit",
+                        [s.line],
+                        f"Use `{n} := (START_PB OR {n}) AND NOT STOP_PB AND NOT E_STOP;`",
+                    )
+
+    def _fb_has_timer(self, fb_name: str, seen: frozenset = frozenset()) -> bool:
+        """True if a user FUNCTION_BLOCK (directly or through nested instances) contains a timer."""
+        fb = self.prog.function_blocks.get(fb_name)
+        if fb is None or fb_name in seen:
+            return False
+        return any(d.type_name in TIMER_TYPES or self._fb_has_timer(d.type_name, seen | {fb_name}) for d in fb.decls)
 
     def check_timers(self):
+        for pou in self._logic_pous():
+            self._check_fb_calls(pou)
+
+    def _check_fb_calls(self, pou: A.POU):
+        where = self._where(pou)
         calls: dict[str, list] = {}
-        for s, _, parents in A.walk_stmts(self.prog.body):
+        for s, _, parents in A.walk_stmts(pou.body):
             if isinstance(s, A.FBCall):
                 calls.setdefault(s.instance, []).append((s, parents))
         used = set()
-        for s, _, _ in A.walk_stmts(self.prog.body):
+        for s, _, _ in A.walk_stmts(pou.body):
             for e in A.stmt_exprs(s):
                 for x in A.walk_expr(e):
                     if isinstance(x, A.Member):
                         used.add(x.base)
-        for d in self.prog.decls:
-            if d.type_name in TIMER_TYPES or d.type_name in ("CTU", "CTD", "CTUD", "R_TRIG", "F_TRIG", "SR", "RS"):
-                cs = calls.get(d.name, [])
-                if not cs:
-                    if d.name in used:
-                        self.add(
-                            "SAF006",
-                            "ERROR",
-                            f"{d.type_name} {d.name} is read but never called, so its outputs never change",
-                            [d.line],
-                            f"Call it once per scan: {d.name}(IN := ..., PT := T#..);",
-                        )
-                    else:
-                        self.add("SAF006", "INFO", f"{d.type_name} {d.name} is declared but never used", [d.line])
-                    continue
-                if len(cs) > 1:
+        for d in pou.decls:
+            user_fb = d.type_name in self.prog.function_blocks
+            if not (d.type_name in STD_FB_TYPES or user_fb):
+                continue
+            timed = d.type_name in TIMER_TYPES or (user_fb and self._fb_has_timer(d.type_name))
+            cs = calls.get(d.name, [])
+            if not cs:
+                if d.name in used:
+                    hint = "IN := ..., PT := T#.." if d.type_name in TIMER_TYPES else "..."
                     self.add(
                         "SAF006",
-                        "WARNING",
-                        f"{d.name} is called {len(cs)} times per scan; its state gets confused",
-                        [c.line for c, _ in cs],
-                        "Call each function block instance exactly once per scan.",
+                        "ERROR",
+                        f"{d.type_name} {d.name}{where} is read but never called, so its outputs never change",
+                        [d.line],
+                        f"Call it once per scan: {d.name}({hint});",
                     )
-                for c, parents in cs:
-                    if parents and d.type_name in TIMER_TYPES:
+                else:
+                    self.add("SAF006", "INFO", f"{d.type_name} {d.name}{where} is declared but never used", [d.line])
+                continue
+            if len(cs) > 1:
+                self.add(
+                    "SAF006",
+                    "WARNING",
+                    f"{d.name}{where} is called {len(cs)} times per scan; its state gets confused",
+                    [c.line for c, _ in cs],
+                    "Call each function block instance exactly once per scan.",
+                )
+            for c, parents in cs:
+                if parents and timed:
+                    in_loop = any(isinstance(p, (A.For, A.While, A.Repeat)) for p, _ in parents)
+                    kind = "timer" if d.type_name in TIMER_TYPES else f"{d.type_name} (contains a timer)"
+                    if in_loop:
+                        msg = f"{kind} {d.name}{where} is called inside a loop, so it runs several times per scan"
+                    else:
+                        msg = (
+                            f"{kind} {d.name}{where} is only called inside an IF/CASE branch; when the "
+                            "branch stops running the timer is frozen and never resets"
+                        )
+                    hint = f"Call {d.name} unconditionally and put the condition into IN."
+                    self.add("SAF006", "WARNING", msg, [c.line], hint)
+                if d.type_name in TIMER_TYPES:
+                    inp = c.inputs.get("IN")
+                    if inp is None and c.positional:
+                        inp = c.positional[0]
+                    if isinstance(inp, A.Literal) and inp.value is True:
                         self.add(
                             "SAF006",
                             "WARNING",
-                            f"timer {d.name} is only called inside an IF/CASE branch; when the "
-                            "branch stops running the timer is frozen and never resets",
+                            f"timer {d.name}{where} has IN := TRUE, so it times out once and never resets",
                             [c.line],
-                            f"Call {d.name} unconditionally and put the condition into IN.",
+                            "Drive IN with the condition that should be timed.",
                         )
-                    if d.type_name in TIMER_TYPES:
-                        inp = c.inputs.get("IN")
-                        if isinstance(inp, A.Literal) and inp.value is True:
-                            self.add(
-                                "SAF006",
-                                "WARNING",
-                                f"timer {d.name} has IN := TRUE, so it times out once and never resets",
-                                [c.line],
-                                "Drive IN with the condition that should be timed.",
-                            )
-                        if inp is None:
-                            self.add("SAF006", "WARNING", f"timer {d.name} is called without IN", [c.line])
-                        pt = c.inputs.get("PT")
-                        if isinstance(pt, A.Literal) and pt.value == 0:
-                            self.add("SAF006", "WARNING", f"timer {d.name} has a zero preset", [c.line])
+                    if inp is None:
+                        self.add("SAF006", "WARNING", f"timer {d.name}{where} is called without IN", [c.line])
+                    pt = c.inputs.get("PT")
+                    if pt is None and len(c.positional) > 1:
+                        pt = c.positional[1]
+                    if isinstance(pt, A.Literal) and pt.value == 0:
+                        self.add("SAF006", "WARNING", f"timer {d.name}{where} has a zero preset", [c.line])
 
     def check_loops(self):
-        for s, _, _ in A.walk_stmts(self.prog.body):
+        for s, _, _ in (x for pou in self.prog.pous() for x in A.walk_stmts(pou.body)):
             if isinstance(s, (A.While, A.Repeat)):
                 self.add(
                     "SAF011",

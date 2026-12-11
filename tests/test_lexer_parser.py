@@ -87,12 +87,13 @@ def test_precedence():
         ("PROGRAM X\nVAR a : BOOL; END_VAR\na := TRUE\nEND_PROGRAM", 4, "expected ';'"),
         ("PROGRAM X\nVAR a : BOOL; END_VAR\na = TRUE;\nEND_PROGRAM", 3, "use ':='"),
         ("PROGRAM X\nVAR a : FOO; END_VAR\nEND_PROGRAM", 2, "unknown or unsupported type"),
-        ("PROGRAM X\nVAR a : ARRAY[0..1] OF INT; END_VAR\nEND_PROGRAM", 2, "ARRAY"),
+        ("PROGRAM X\nVAR a : ARRAY[0..1] INT; END_VAR\nEND_PROGRAM", 2, "expected OF"),
         ("PROGRAM X\nVAR a : BOOL; END_VAR\nIF a THEN a := FALSE;\nEND_PROGRAM", 4, "END_IF"),
-        ("FUNCTION_BLOCK F\nEND_FUNCTION_BLOCK", 1, "not supported"),
+        ("FUNCTION_BLOCK F\nEND_FUNCTION_BLOCK", 1, "no PROGRAM"),
         ("", 1, "no PROGRAM"),
-        ("PROGRAM X\nVAR t : TON; END_VAR\nt(TRUE);\nEND_PROGRAM", 3, "named parameters"),
-        ("PROGRAM X\nVAR a : BOOL; END_VAR\na := 'x;\nEND_PROGRAM", 3, "unexpected character"),
+        ("PROGRAM X\nVAR t : TON; END_VAR\nt(IN := TRUE, FALSE);\nEND_PROGRAM", 3, "positional arguments"),
+        ("PROGRAM X\nVAR a : BOOL; END_VAR\na := 'x;\nEND_PROGRAM", 3, "unterminated string"),
+        ("PROGRAM X\nVAR a : BOOL; END_VAR\na := 1 ? 2;\nEND_PROGRAM", 3, "unexpected character"),
     ],
 )
 def test_syntax_errors_have_line_numbers(src, line, fragment):

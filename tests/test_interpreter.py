@@ -181,7 +181,8 @@ def test_conversions():
     assert convert("INT_TO_BOOL", 2) is True
     assert convert("BOOL_TO_INT", True) == 1
     assert convert("INT_TO_STRING", 5) == "5"
-    assert convert("DINT_TO_TIME", 7) == 7
+    assert convert("DINT_TO_TIME", 7) == 7000  # matiec counts seconds
+    assert convert("TIME_TO_DINT", 2500) == 2
 
 
 def test_bad_fb_usage():
