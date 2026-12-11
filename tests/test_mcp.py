@@ -81,3 +81,24 @@ def test_stdio_transport():
     assert replies[1]["error"]["code"] == -32700
     assert replies[2] == [{"jsonrpc": "2.0", "id": 2, "result": {}}]
     assert len(replies) == 3
+
+
+def test_diff_and_why_tools():
+    from pathlib import Path
+
+    lab = Path(__file__).parent.parent / "docs" / "lab"
+    bug, fixed = (lab / "sorter_restart_bug.st").read_text(), (lab / "sorter_fixed.st").read_text()
+    s = Server()
+    r = rpc(s, "tools/call", {"name": "diff_programs", "arguments": {"old_code": bug, "new_code": fixed}})["result"]
+    assert not r["isError"] and r["structuredContent"]["verdict"] == "different"
+    assert r["content"][0]["text"].startswith("Programs DIFFER on RUN_LAMP, MOTOR")
+    r = rpc(s, "tools/call", {"name": "diff_programs", "arguments": {"old_code": bug, "new_code": bug}})["result"]
+    assert r["content"][0]["text"].startswith("Verdict: equivalent")
+    tank = get_example("tank_level").code
+    args = {"code": tank, "target": "PUMP", "state": {"hhlatch": True}, "fixed": {"RESET_PB": False}}
+    r = rpc(s, "tools/call", {"name": "why_not", "arguments": args})["result"]
+    assert (
+        r["structuredContent"]["verdict"] == "impossible" and "Blocked by line 43: HHLATCH" in r["content"][0]["text"]
+    )
+    r = rpc(s, "tools/call", {"name": "why_not", "arguments": {"code": tank, "target": "PUMP"}})["result"]
+    assert r["content"][0]["text"].startswith("PUMP can turn ON after 1 scan(s).")

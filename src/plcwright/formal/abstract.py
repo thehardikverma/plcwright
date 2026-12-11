@@ -36,6 +36,11 @@ class Oracle:
         self.made = []
 
     def choose(self, label: str) -> bool:
+        # the same timer asked twice in one scan (or the same-named timer of a second program in
+        # an equivalence check) gets the same answer: it is the same moment in time
+        for made_label, made_value in self.made:
+            if made_label == label:
+                return made_value
         i = len(self.made)
         value = self.prefix[i] if i < len(self.prefix) else False
         self.made.append((label, value))
