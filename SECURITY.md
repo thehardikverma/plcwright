@@ -44,10 +44,12 @@ PLCwright is bring-your-own-key. Its design goals for keys:
   authenticates. Anyone with the token can use the UI and any API keys in the
   server's environment.
 - **Limits.** At most `PLCWRIGHT_MAX_CONCURRENT` (default 4) runs, checks,
-  model lists and connection tests execute at once, and each client address
+  proofs, chaos tests, model lists and connection tests execute at once, and each client address
   may start `PLCWRIGHT_RATE_LIMIT` (default 60) of them per minute. Excess
   requests get HTTP 429 with `Retry-After`. `0` disables either limit. Client
-  sockets time out after 60 s.
+  sockets time out after 60 s. The proof and chaos endpoints (`/api/prove`,
+  `/api/chaos`) also cap their own work per request (60 s / depth 500 and
+  120 s / 200 random runs at most, 20 entries per list).
 - **Outbound requests (SSRF protection).** The browser chooses provider URLs,
   so the server only connects to **public** addresses by default. Loopback,
   private (RFC 1918, unique-local IPv6), link-local / cloud-metadata

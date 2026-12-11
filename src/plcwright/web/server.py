@@ -48,14 +48,17 @@ from ..llm import (
     test_connection,
 )
 from ..pipeline import run
+from ..st import STSyntaxError
 from ..stations import STATIONS
-from . import netguard
+from . import lab, netguard
 
 MAX_BODY = 256 * 1024
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/static/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/static/lab.js": ("lab.js", "text/javascript; charset=utf-8"),
+    "/static/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     "/static/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
 
@@ -72,6 +75,7 @@ def meta() -> dict:
         "matiec": bool(find_iec2c()),
         "stations": [s.to_dict() for s in STATIONS.values()],
         "examples": [e.to_dict() for e in EXAMPLES],
+        "samples": [x.to_dict() for x in lab.SAMPLES],
         "providers": [
             {**p.to_dict(), "env_key": bool(key_from_env(p)) if p.needs_key else False} for p in PROVIDERS.values()
         ],
@@ -188,7 +192,8 @@ class RateLimiter:
             return 0.0
 
 
-HEAVY = frozenset({"/api/run", "/api/run/stream", "/api/check", "/api/models", "/api/test"})
+LAB = frozenset({"/api/prove", "/api/chaos"})  # ideas-lab analyses (see lab.py)
+HEAVY = frozenset({"/api/run", "/api/run/stream", "/api/check", "/api/models", "/api/test"}) | LAB
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -333,6 +338,9 @@ class Handler(BaseHTTPRequestHandler):
                 with netguard.enforce(policy):
                     r = run(task, cfg, station, max_repairs=repairs, fallbacks=backups)
                 return self._json(HTTPStatus.OK, json.loads(_scrub(json.dumps(r.to_dict(), default=str), secrets)))
+            if path in LAB:
+                handler = lab.prove_request if path == "/api/prove" else lab.chaos_request
+                return self._json(HTTPStatus.OK, handler(data))
             if path == "/api/check":
                 code = data.get("code") or ""
                 if not isinstance(code, str) or not code.strip():
@@ -350,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, json.loads(_scrub(json.dumps(test_connection(cfg)), secrets)))
         except RecursionError:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "program is nested too deeply to analyse"})
-        except (LLMError, ValueError) as e:
+        except (LLMError, ValueError, STSyntaxError) as e:
             return self._json(
                 HTTPStatus.BAD_REQUEST, {"error": _scrub(str(e), secrets), "kind": getattr(e, "kind", "")}
             )

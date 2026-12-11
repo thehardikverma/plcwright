@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PLCwright – AI automation engineer</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -19,6 +20,7 @@
   </div>
   <div class="topbar-right">
     <span class="pill" id="matiec-pill" title="IEC 61131-3 compiler status" role="status">matiec …</span>
+    <button type="button" class="pill theme-btn" id="theme-btn" title="Colour theme: follow the system, light or dark"></button>
     <button type="button" class="pill pill-btn" id="provider-pill" title="Model provider settings" aria-controls="provider-card">offline</button>
   </div>
 </header>
@@ -122,70 +124,146 @@
   </aside>
 
   <section class="content" id="content" tabindex="-1" aria-label="Results">
-    <div id="empty" class="empty card">
-      <h1>From plain English to tested PLC code</h1>
-      <p>Describe a machine task. PLCwright writes IEC 61131-3 Structured Text, compiles it with
-        <b>matiec</b> (the OpenPLC compiler), runs a <b>safety lint</b>, and executes it against a
-        <b>simulated station</b> with scripted test scenarios.</p>
-      <ol class="steps-intro">
-        <li><b>Generate</b> – any LLM you bring (OpenAI, Claude, Gemini, Groq, xAI, Mistral, DeepSeek, OpenRouter, Azure, Ollama, LM Studio and more) or offline examples</li>
-        <li><b>Compile</b> – real IEC 61131-3 compiler errors with line numbers</li>
-        <li><b>Safety</b> – e-stop, latches, timers, interlocks, power-up behaviour</li>
-        <li><b>Simulate</b> – conveyor, tank, traffic light and star-delta stations</li>
-      </ol>
-      <p class="warning-text">Generated code is a draft. Have a qualified engineer review it before it runs on real equipment.</p>
+    <div class="tabs" role="tablist" aria-label="Analysis">
+      <button type="button" role="tab" class="tab" id="tab-verify" aria-selected="true" aria-controls="panel-verify" data-tab="verify">Generate &amp; verify</button>
+      <button type="button" role="tab" class="tab" id="tab-prove" aria-selected="false" aria-controls="panel-prove" data-tab="prove" tabindex="-1">Prove</button>
+      <button type="button" role="tab" class="tab" id="tab-chaos" aria-selected="false" aria-controls="panel-chaos" data-tab="chaos" tabindex="-1">Chaos</button>
     </div>
 
-    <section id="live" class="card live" hidden>
-      <div class="card-head"><h2 id="live-title" aria-live="polite">Asking the model…</h2><button class="btn ghost small" id="live-stop" type="button">Stop</button></div>
-      <div id="live-notices"></div>
-      <pre id="live-text" class="live-text" tabindex="0" aria-label="Model answer, streamed as it is written" aria-busy="false"></pre>
-    </section>
-
-    <div id="results" hidden>
-      <div id="verdict" class="verdict" role="group" aria-label="Verdict"></div>
-      <div class="pipeline" id="pipeline"></div>
-      <div id="usage" class="usage"></div>
-      <div id="notes"></div>
-
-      <section class="card">
-        <div class="card-head">
-          <h2>Structured Text</h2>
-          <div class="actions">
-            <span class="muted" id="code-source"></span>
-            <button type="button" class="btn ghost small" id="copy-btn">Copy</button>
-            <button type="button" class="btn ghost small" id="download-btn">Download .st</button>
-            <button type="button" class="btn small" id="recheck-btn">Re-verify edited code</button>
-          </div>
-        </div>
-        <div class="editor" id="editor">
-          <div class="gutter" id="gutter" aria-hidden="true"></div>
-          <div class="code-area">
-            <pre class="highlight" aria-hidden="true"><code id="highlight"></code></pre>
-            <textarea id="code" spellcheck="false" wrap="off" aria-label="Structured Text program" aria-describedby="editor-hint"></textarea>
-          </div>
-        </div>
-        <p class="help editor-hint" id="editor-hint">Tab indents. To leave the editor with the keyboard press Esc, then Tab.</p>
+    <div class="panel" id="panel-verify" role="tabpanel" aria-labelledby="tab-verify" tabindex="-1">
+    <div id="empty" class="empty card">
+        <h1>From plain English to tested PLC code</h1>
+        <p>Describe a machine task. PLCwright writes IEC 61131-3 Structured Text, compiles it with
+          <b>matiec</b> (the OpenPLC compiler), runs a <b>safety lint</b>, and executes it against a
+          <b>simulated station</b> with scripted test scenarios.</p>
+        <ol class="steps-intro">
+          <li><b>Generate</b> – any LLM you bring (OpenAI, Claude, Gemini, Groq, xAI, Mistral, DeepSeek, OpenRouter, Azure, Ollama, LM Studio and more) or offline examples</li>
+          <li><b>Compile</b> – real IEC 61131-3 compiler errors with line numbers</li>
+          <li><b>Safety</b> – e-stop, latches, timers, interlocks, power-up behaviour</li>
+          <li><b>Simulate</b> – conveyor, tank, traffic light and star-delta stations</li>
+        </ol>
+        <p class="warning-text">Generated code is a draft. Have a qualified engineer review it before it runs on real equipment.</p>
+      </div>
+  
+      <section id="live" class="card live" hidden>
+        <div class="card-head"><h2 id="live-title" aria-live="polite">Asking the model…</h2><button class="btn ghost small" id="live-stop" type="button">Stop</button></div>
+        <div id="live-notices"></div>
+        <pre id="live-text" class="live-text" tabindex="0" aria-label="Model answer, streamed as it is written" aria-busy="false"></pre>
       </section>
-
-      <div class="grid2">
+  
+      <div id="results" hidden>
+        <div id="verdict" class="verdict" role="group" aria-label="Verdict"></div>
+        <div class="pipeline" id="pipeline"></div>
+        <div id="usage" class="usage"></div>
+        <div id="notes"></div>
+  
         <section class="card">
-          <div class="card-head"><h2>Compile check</h2><span id="compile-badge"></span></div>
-          <div id="compile"></div>
+          <div class="card-head">
+            <h2>Structured Text</h2>
+            <div class="actions">
+              <span class="muted" id="code-source"></span>
+              <button type="button" class="btn ghost small" id="copy-btn">Copy</button>
+              <button type="button" class="btn ghost small" id="download-btn">Download .st</button>
+              <button type="button" class="btn small" id="recheck-btn">Re-verify edited code</button>
+            </div>
+          </div>
+          <div class="editor" id="editor">
+            <div class="gutter" id="gutter" aria-hidden="true"></div>
+            <div class="code-area">
+              <pre class="highlight" aria-hidden="true"><code id="highlight"></code></pre>
+              <textarea id="code" spellcheck="false" wrap="off" aria-label="Structured Text program" aria-describedby="editor-hint"></textarea>
+            </div>
+          </div>
+          <p class="help editor-hint" id="editor-hint">Tab indents. To leave the editor with the keyboard press Esc, then Tab.</p>
         </section>
+  
+        <div class="grid2">
+          <section class="card">
+            <div class="card-head"><h2>Compile check</h2><span id="compile-badge"></span></div>
+            <div id="compile"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Safety findings</h2><span id="safety-badge"></span></div>
+            <div id="findings"></div>
+          </section>
+        </div>
+  
         <section class="card">
-          <div class="card-head"><h2>Safety findings</h2><span id="safety-badge"></span></div>
-          <div id="findings"></div>
+          <div class="card-head"><h2>Simulation</h2><span id="sim-badge"></span></div>
+          <div class="sim">
+            <nav id="scenario-list" class="scenario-list" aria-label="Scenarios"></nav>
+            <div id="scenario-detail" class="scenario-detail"></div>
+          </div>
         </section>
       </div>
+    </div>
 
-      <section class="card">
-        <div class="card-head"><h2>Simulation</h2><span id="sim-badge"></span></div>
-        <div class="sim">
-          <nav id="scenario-list" class="scenario-list" aria-label="Scenarios"></nav>
-          <div id="scenario-detail" class="scenario-detail"></div>
+    <div class="panel" id="panel-prove" role="tabpanel" aria-labelledby="tab-prove" tabindex="-1" hidden>
+      <section class="card lab-form">
+        <h2>Prove safety rules for every input sequence</h2>
+        <p class="lab-intro">The model checker explores <b>every</b> reachable state of the program under every combination of inputs and every timer outcome. A rule is <b>proved</b> for all inputs, <b>bounded</b> (no violation up to the explored depth) or <b>violated</b>, and a violation comes with the shortest input sequence that breaks it. Station rules (e-stop, interlocks, no unexpected start) are added automatically.</p>
+        <div class="row">
+          <div class="field grow"><label class="label" for="prove-src">Program</label><select id="prove-src"></select></div>
+          <div class="field small"><label class="label" for="prove-time">Time limit (s)</label><input id="prove-time" type="number" min="1" max="60" value="20"></div>
+          <button type="button" class="btn primary" id="prove-btn">Prove</button>
         </div>
+        <p class="help" id="prove-help">The station comes from the sidebar (Auto-detect by default). Examples use their own station.</p>
+        <details class="adv">
+          <summary>Add your own rules</summary>
+          <label class="label" for="prove-props">Formal properties, one per line <span class="muted">(for example <code>E_STOP -&gt; NOT MOTOR</code>)</span></label>
+          <textarea id="prove-props" rows="2" spellcheck="false"></textarea>
+          <label class="label" for="prove-specs">Plain-English rules, one per line <span class="muted">(for example <code>MOTOR and DIVERTER must never be on together</code>)</span></label>
+          <textarea id="prove-specs" rows="2" spellcheck="false"></textarea>
+          <label class="label" for="prove-reach">Check that these can happen, one per line <span class="muted">(for example <code>DIVERTER AND NOT MOTOR</code>)</span></label>
+          <textarea id="prove-reach" rows="2" spellcheck="false"></textarea>
+          <label class="label" for="prove-assume">Assumptions about the inputs, one per line <span class="muted">(for example <code>LEVEL_HH -&gt; LEVEL_HIGH</code>)</span></label>
+          <textarea id="prove-assume" rows="2" spellcheck="false"></textarea>
+        </details>
       </section>
+      <div id="prove-out" hidden>
+        <div id="prove-verdict" class="verdict" role="group" aria-label="Proof verdict"></div>
+        <div id="prove-notes"></div>
+        <ul id="prove-stats" class="lab-stats" aria-label="Search statistics"></ul>
+        <section class="card">
+          <div class="card-head"><h2>Rules</h2><span id="prove-badge"></span></div>
+          <div class="sim">
+            <nav id="prove-list" class="rule-list" aria-label="Rules"></nav>
+            <div id="prove-detail" class="rule-detail"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-chaos" role="tabpanel" aria-labelledby="tab-chaos" tabindex="-1" hidden>
+      <section class="card lab-form">
+        <h2>Chaos test: what happens when the field misbehaves?</h2>
+        <p class="lab-intro">Every station scenario is re-run with faults injected between the plant and the PLC: stuck or broken sensors, contact bounce, delays, scan jitter and power loss. Safety is judged on the <b>true</b> signals, and each finding says how to harden the program. The safety score is the share of faulty runs with no new safety error.</p>
+        <div class="row">
+          <div class="field grow"><label class="label" for="chaos-src">Program</label><select id="chaos-src"></select></div>
+          <div class="field small"><label class="label" for="chaos-fuzz">Random combos</label><input id="chaos-fuzz" type="number" min="0" max="200" value="0"></div>
+          <div class="field small"><label class="label" for="chaos-seed">Seed</label><input id="chaos-seed" type="number" min="0" value="0"></div>
+          <button type="button" class="btn primary" id="chaos-btn">Run chaos test</button>
+        </div>
+        <p class="help" id="chaos-help">The station comes from the sidebar (Auto-detect by default). Examples use their own station.</p>
+        <details class="adv">
+          <summary>Choose the faults yourself</summary>
+          <label class="label" for="chaos-faults">Faults, one per line <span class="muted">(empty = the standard catalogue built from the program's I/O)</span></label>
+          <textarea id="chaos-faults" rows="3" spellcheck="false" placeholder="stuck:LEVEL_HIGH=0@30s"></textarea>
+          <p class="help">Formats: <code>stuck:SIG=1@2s</code> <code>break:SIG</code> <code>chatter:SIG=20ms@1s+1s</code> <code>delay:SIG=300ms</code> <code>freeze:SIG@5s</code> <code>noise:SIG=5</code> <code>jitter=50ms</code> <code>blip@3s+200ms</code></p>
+        </details>
+      </section>
+      <div id="chaos-out" hidden>
+        <div id="chaos-verdict" class="verdict" role="group" aria-label="Chaos verdict"></div>
+        <div id="chaos-notes"></div>
+        <ul id="chaos-stats" class="lab-stats" aria-label="Campaign statistics"></ul>
+        <section class="card">
+          <div class="tbl-wrap" id="chaos-faults-table"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Findings</h2><span id="chaos-badge"></span></div>
+          <div id="chaos-findings"></div>
+        </section>
+      </div>
     </div>
   </section>
 </main>
@@ -193,6 +271,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="busy" class="busy" role="status" aria-live="polite" hidden><div class="spinner" aria-hidden="true"></div><div id="busy-text">Working…</div></div>
 <footer class="footer">Apache-2.0 · Generated PLC code must be reviewed by a qualified engineer before use on real machines · Software checks never replace a hardwired safety circuit.</footer>
+<script src="/static/lab.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

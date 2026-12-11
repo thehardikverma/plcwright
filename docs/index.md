@@ -58,6 +58,14 @@ Continue with [Getting started](getting-started.md).
 | --- | --- |
 | ![Simulation](images/ui-simulation.png) | ![Provider settings](images/ui-provider.png) |
 
+| Prove: counterexample on a timeline | Chaos: faults, findings and safety score |
+| --- | --- |
+| ![Prove](images/ui-prove.png) | ![Chaos](images/ui-chaos.png) |
+
+The UI follows your system's light or dark theme (with a toggle in the top bar):
+
+![Dark theme](images/ui-dark.png)
+
 ## Where this is going
 
 PLCwright's [roadmap](ROADMAP.md) turns the simulator into a verifiable, vendor-neutral toolchain: PLCopen XML export

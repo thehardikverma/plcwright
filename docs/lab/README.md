@@ -97,6 +97,34 @@ Example: [tank_no_hh.st](tank_no_hh.st) passes `plcwright check` 6/6, but
 sticks OFF, because the program ignores the independent high-high switch. The built-in `tank_level`
 example survives the same faults.
 
+## In the web UI: the Prove and Chaos tabs
+
+`plcwright serve` has the same two features next to **Generate & verify**:
+
+| Prove | Chaos |
+| --- | --- |
+| ![Prove tab](../images/ui-prove.png) | ![Chaos tab](../images/ui-chaos.png) |
+
+- **Prove** lists every rule with its result (**proved**, **bounded**, **violated**; reachability goals show
+  *reachable* / *unreachable*). Pick a violated rule to see the shortest input sequence that breaks it, drawn on a
+  timeline (inputs, outputs, timer events, the violating scan highlighted) and listed scan by scan, plus the timed
+  replay when there is one. Add your own formal properties, plain-English rules, reachability goals and input
+  assumptions under *Add your own rules*.
+- **Chaos** shows the faults that were tried (runs, unsafe, warnings, degraded, alarm raised per fault), the
+  findings with their fix hints and the safety score. Choose your own faults, a number of random multi-fault runs
+  and the seed under *Choose the faults yourself*.
+- Both analyse the program in the editor, a built-in example, or one of two bundled samples that pass the normal
+  checks but have a real flaw (`sorter_restart_bug`, `tank_no_hh`; the same programs as in this folder).
+
+The tabs call `POST /api/prove` and `POST /api/chaos` (JSON in, the same JSON as `--json` out). They use the same
+access token, rate limit and concurrency cap as the other expensive endpoints, and the server caps their work:
+at most 60 s and depth 500 for `prove`, 120 s and 200 random runs for `chaos`, 20 entries per list.
+
+```bash
+curl -s localhost:8765/api/prove -H 'Content-Type: application/json' \
+  -d '{"example": "sorter_restart_bug", "specs": ["MOTOR must never run while E_STOP is pressed"]}'
+```
+
 ## `plcwright mcp`: PLCwright as a tool for AI agents
 
 ```json

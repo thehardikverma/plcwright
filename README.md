@@ -55,7 +55,7 @@ python -m venv .venv
 # Windows (PowerShell):   .venv\Scripts\Activate.ps1
 pip install -e .
 
-plcwright serve --open          # web UI on http://localhost:8765
+plcwright serve --open          # web UI on http://localhost:8765 (tabs: Generate & verify, Prove, Chaos)
 ```
 
 Or from the command line:
@@ -147,9 +147,13 @@ See [SECURITY.md](SECURITY.md) for the access token, rate limits and outbound-re
 | --- | --- |
 | ![Provider settings](docs/images/ui-provider.png) | ![Traffic](docs/images/ui-traffic.png) |
 
-| Star-delta starter | |
+| Star-delta starter | Dark theme (follows your system, with a toggle) |
 | --- | --- |
-| ![Star-delta](docs/images/ui-star-delta.png) | |
+| ![Star-delta](docs/images/ui-star-delta.png) | ![Dark theme](docs/images/ui-dark.png) |
+
+| Prove: the shortest input sequence that breaks a rule | Chaos: faults tried, findings and safety score |
+| --- | --- |
+| ![Prove](docs/images/ui-prove.png) | ![Chaos](docs/images/ui-chaos.png) |
 
 
 ## Simulated stations

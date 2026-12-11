@@ -508,8 +508,32 @@ function download() {
   URL.revokeObjectURL(a.href);
 }
 
+/* Colour theme: follow the system (auto), or force light / dark. theme.js applies the saved choice before first paint. */
+const THEME_KEY = "plcwright.theme";
+const THEME_NEXT = { auto: "light", light: "dark", dark: "auto" };
+const THEME_ICON = { auto: "◐", light: "☀", dark: "☾" };
+function currentTheme() {
+  const t = document.documentElement.getAttribute("data-theme");
+  return t === "light" || t === "dark" ? t : "auto";
+}
+function renderThemeButton() {
+  const t = currentTheme(), name = t[0].toUpperCase() + t.slice(1), next = THEME_NEXT[t];
+  const b = $("#theme-btn");
+  b.innerHTML = `<span aria-hidden="true">${THEME_ICON[t]}</span> ${name}`;
+  b.setAttribute("aria-label", `Colour theme: ${name}. Activate to switch to ${next}.`);
+  b.title = t === "auto" ? "Colour theme: following your system setting" : `Colour theme: ${t}`;
+}
+function setTheme(t) {
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+  try { if (t === "auto") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* storage blocked */ }
+  renderThemeButton();
+  announce(`Colour theme: ${t === "auto" ? "following the system" : t}`);
+}
+
 async function init() {
   loadToken();
+  renderThemeButton();
+  $("#theme-btn").addEventListener("click", () => setTheme(THEME_NEXT[currentTheme()]));
   state.meta = await api("/api/meta");
   document.title = `${state.meta.name} – AI automation engineer`;
   $("#brand-name").textContent = state.meta.name;
@@ -534,6 +558,8 @@ async function init() {
   fillForm();
   updateProviderUI();
   renderIO("conveyor");
+
+  initLab();
 
   state.prev = currentId();
   $("#provider").addEventListener("change", () => { readForm(state.prev); state.prev = currentId(); fillForm(); $("#model-list").innerHTML = ""; updateProviderUI(); persist(); });
@@ -567,7 +593,7 @@ async function init() {
   document.addEventListener("click", (e) => {
     const ln = e.target.closest(".ln");
     if (ln && Number(ln.dataset.line)) jumpToLine(Number(ln.dataset.line));
-    const scn = e.target.closest(".scn");
+    const scn = e.target.closest("#scenario-list .scn");
     if (scn) {
       state.scenario = Number(scn.dataset.i);
       renderScenarios(state.result);
